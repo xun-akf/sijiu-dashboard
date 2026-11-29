@@ -33,6 +33,7 @@ import {
 } from "@/components/ui/table";
 import data from "./dashboard-data.json";
 import { MemberRepeatAnalysis } from "@/components/member-repeat-analysis";
+import { analyzeRepeatWorkbook, type RepeatData, type RepeatMetrics } from "@/lib/member-repeat-import";
 import { subscribeToDashboardChanges } from "@/lib/dashboard-realtime";
 import { parseImportNumber, validateDashboardData, type ValidationReport } from "@/lib/import-validation";
 import { weekLabelFromDateUtc } from "@/lib/weekly-period.mjs";
@@ -2968,6 +2969,7 @@ function Config({
     } | null>(null),
     [newStationImport, setNewStationImport] = useState<{ stations: ReturnType<typeof parseStationDetailRows>["stations"]; week: string; filename: string } | null>(null),
     [competitorImport, setCompetitorImport] = useState<{ sites: ReturnType<typeof parseCompetitorRows>; week: string; filename: string } | null>(null),
+    [repeatImport, setRepeatImport] = useState<{ next: RepeatData; weeks: string[]; summary: Record<string, RepeatMetrics>; unmatched: string[]; rejected: number; matchedOrders: number; ignoredPartial: number } | null>(null),
     [competitorSiteMatches, setCompetitorSiteMatches] = useState<Record<string, string>>({}),
     [competitorNameMatches, setCompetitorNameMatches] = useState<Record<string, string>>({}),
     [clearCompetitorBlanks, setClearCompetitorBlanks] = useState(false),
@@ -3439,6 +3441,40 @@ function Config({
     } catch (error) { setStatus(error instanceof Error ? error.message : "竞站价格保存失败"); }
     finally { setSavingImport(false); }
   };
+  const readRepeatFile = async (file?: File) => {
+    if (!file) return;
+    setStatus("正在核对会员订单…"); setRepeatImport(null);
+    try {
+      const { data: row, error } = await dashboardClient.from("dashboard_state").select("value").eq("key", "member_repeat_published").single();
+      if (error || !row?.value) throw new Error("无法读取现有复购数据，请刷新后重试");
+      const operators = Object.fromEntries(stations.map(({ name }) => [name, cfg[name]?.operator || stationCatalog.find((item) => item.name === name)?.operator || "四九实业"]));
+      const result = analyzeRepeatWorkbook(await readWorkbookSheets(file), row.value as RepeatData, operators);
+      setRepeatImport(result);
+      setStatus(`已核对 ${result.matchedOrders.toLocaleString("zh-CN")} 笔有效订单；请确认周次和复购率后更新`);
+    } catch (error) { setStatus(error instanceof Error ? error.message : "订单分析失败"); }
+  };
+  const saveRepeatImport = async () => {
+    if (!repeatImport || savingImport) return;
+    setSavingImport(true);
+    try {
+      // Refresh before saving so another administrator's more recent weeks stay intact.
+      const { data: row, error: readError } = await dashboardClient.from("dashboard_state").select("value").eq("key", "member_repeat_published").single();
+      if (readError || !row?.value) throw new Error("无法读取最新复购数据");
+      const merged = structuredClone(row.value as RepeatData);
+      merged.stations = [...new Set([...merged.stations, ...repeatImport.next.stations])];
+      for (const [name, scope] of Object.entries(repeatImport.next.scopes)) {
+        if (!merged.scopes[name]) merged.scopes[name] = { stations: scope.stations, modes: { all: {}, fast: {}, slow: {} } };
+        else merged.scopes[name].stations = [...new Set([...merged.scopes[name].stations, ...scope.stations])];
+        for (const mode of ["all", "fast", "slow"] as const)
+          for (const week of repeatImport.weeks) merged.scopes[name].modes[mode][week] = scope.modes[mode][week];
+      }
+      const { error } = await dashboardClient.from("dashboard_state").update({ value: merged, updated_at: new Date().toISOString() }).eq("key", "member_repeat_published");
+      if (error) throw error;
+      window.dispatchEvent(new Event("dashboard-state-changed"));
+      setStatus(`${repeatImport.weeks.join("、")}复购分析已更新`); setRepeatImport(null);
+    } catch (error) { setStatus(error instanceof Error ? error.message : "复购分析保存失败"); }
+    finally { setSavingImport(false); }
+  };
   return (
     <>
       <div className="page-heading config-head">
@@ -3460,6 +3496,10 @@ function Config({
           {configSection === "weekly" && <label className="upload-button">
             <input type="file" accept=".xlsx" onChange={(event) => { void readCompetitorFile(event.target.files?.[0]); event.target.value = ""; }} />
             导入竞站价格
+          </label>}
+          {configSection === "weekly" && <label className="upload-button">
+            <input type="file" accept=".xlsx" onChange={(event) => { void readRepeatFile(event.target.files?.[0]); event.target.value = ""; }} />
+            数据分析导入
           </label>}
           {(configSection === "cost" || configSection === "price" || configSection === "profiles") && <button
             className="ghost edit-toggle"
@@ -3495,6 +3535,16 @@ function Config({
           ["profiles", "场站资料"], ["accounts", "账号权限"],
         ] as const).map(([section, title]) => <button key={section} type="button" className={configSection === section ? "active" : ""} aria-current={configSection === section ? "page" : undefined} onClick={() => setConfigSection(section)}>{title}</button>)}
       </nav>
+      {configSection === "weekly" && repeatImport && <section className="repeat-import-preview" aria-label="复购率导入预览">
+        <div><strong>会员复购分析预览</strong><span>有效订单 {repeatImport.matchedOrders.toLocaleString("zh-CN")} 笔 · 排除无效订单 {repeatImport.rejected.toLocaleString("zh-CN")} 笔</span></div>
+        <table><thead><tr><th>周次</th><th>复购率</th><th>跨周留存</th><th>可识别会员</th></tr></thead><tbody>{repeatImport.weeks.map((week) => {
+          const metrics = repeatImport.summary[week];
+          return <tr key={week}><td>{week}</td><td>{metrics.repeat == null ? "暂无数据" : `${(metrics.repeat * 100).toFixed(2)}%`}</td><td>{metrics.returning == null ? "缺少前一周明细" : `${(metrics.returning * 100).toFixed(2)}%`}</td><td>{metrics.members.toLocaleString("zh-CN")} 人</td></tr>;
+        })}</tbody></table>
+        {repeatImport.unmatched.length > 0 && <p>未匹配场站（未纳入计算）：{repeatImport.unmatched.join("、")}</p>}
+        {repeatImport.ignoredPartial > 0 && <p>其他未覆盖完整周次的订单 {repeatImport.ignoredPartial.toLocaleString("zh-CN")} 笔未更新。</p>}
+        <div className="repeat-import-actions"><button type="button" onClick={() => setRepeatImport(null)}>取消</button><button type="button" disabled={savingImport} onClick={() => void saveRepeatImport()}>{savingImport ? "更新中…" : "确认更新复购率"}</button></div>
+      </section>}
       {(configSection === "record" || configSection === "price" || configSection === "profiles") && <div className="data-center-scope">
         <div>
           <span>当前编辑范围</span>

@@ -32,11 +32,13 @@ export function MemberRepeatAnalysis({ week, previousWeek, operator, station, al
   const [data, setData] = useState<RepeatData | null>(null);
   useEffect(() => {
     let active = true;
-    void dashboardClient.from("dashboard_state").select("value")
+    const refresh = () => { void dashboardClient.from("dashboard_state").select("value")
       .eq("key", "member_repeat_published").maybeSingle().then(({ data, error }) => {
         if (active && !error) setData(data?.value as RepeatData ?? null);
-      });
-    return () => { active = false; };
+      }); };
+    refresh();
+    window.addEventListener("dashboard-state-changed", refresh);
+    return () => { active = false; window.removeEventListener("dashboard-state-changed", refresh); };
   }, []);
   const scope = data?.scopes[station === "全部场站" ? operator : station];
   const relevant = new Set(allowedNames.filter((name) => data?.stations.includes(name)));
