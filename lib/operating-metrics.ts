@@ -213,3 +213,26 @@ export function recalculateLatestDashboardWeek(input: unknown, rawConfigs: unkno
     return { ...station, records };
   });
 }
+
+/** Reprice only affected station records from a new effective week onward. */
+export function recalculateStationPricesFromWeek<T extends { name: string; records: Array<EnergyRecord & Record<string, unknown>> }>(
+  stations: T[], configs: Record<string, MetricConfig>, names: ReadonlySet<string>, effectiveWeek: string,
+): T[] {
+  return stations.map((station) => {
+    if (!names.has(station.name)) return station;
+    const config = configs[station.name] || {};
+    return { ...station, records: station.records.map((record) => {
+      if (order(record.week) < order(effectiveWeek)) return record;
+      const metrics = calculateOperatingMetrics(record, config, configs.__monthly__ || {});
+      return { ...record,
+        peakServiceRevenue: metrics.periodService.peak, highServiceRevenue: metrics.periodService.high,
+        flatServiceRevenue: metrics.periodService.flat, valleyServiceRevenue: metrics.periodService.valley,
+        peakProfit: metrics.periodProfit.peak, highProfit: metrics.periodProfit.high,
+        flatProfit: metrics.periodProfit.flat, valleyProfit: metrics.periodProfit.valley,
+        electricityRevenue: metrics.electricityRevenue, serviceRevenue: metrics.serviceRevenue,
+        profit: metrics.profit, servicePerKwh: metrics.servicePerKwh,
+        electricityProfitPerKwh: metrics.electricityProfitPerKwh,
+      };
+    }) } as T;
+  });
+}

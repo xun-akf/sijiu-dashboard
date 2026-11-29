@@ -39,7 +39,7 @@ import { parseImportNumber, validateDashboardData, type ValidationReport } from 
 import { weekLabelFromDateUtc } from "@/lib/weekly-period.mjs";
 import { matchStationNames, type StationMatch } from "@/lib/station-matching";
 import { parseStationDetailRows } from "@/lib/station-profile-import.mjs";
-import { calculateOperatingMetrics, missingMetricConfigs, normalizeTouEnergy, resolveWeeklyPrice, type EnergyRecord } from "@/lib/operating-metrics";
+import { calculateOperatingMetrics, missingMetricConfigs, normalizeTouEnergy, recalculateStationPricesFromWeek, resolveWeeklyPrice, type EnergyRecord } from "@/lib/operating-metrics";
 import ChargingModePage from "@/components/charging-mode-page";
 import PeriodViews from "@/components/period-views";
 import { ModeImportPanel } from "@/components/mode-import-panel";
@@ -2968,6 +2968,7 @@ function Config({
       source: S[];
     } | null>(null),
     [newStationImport, setNewStationImport] = useState<{ stations: ReturnType<typeof parseStationDetailRows>["stations"]; week: string; filename: string } | null>(null),
+    [externalPriceImport, setExternalPriceImport] = useState<{ stations: ReturnType<typeof parseStationDetailRows>["stations"]; week: string; filename: string } | null>(null),
     [competitorImport, setCompetitorImport] = useState<{ sites: ReturnType<typeof parseCompetitorRows>; week: string; filename: string } | null>(null),
     [repeatImport, setRepeatImport] = useState<{ next: RepeatData; weeks: string[]; summary: Record<string, RepeatMetrics>; unmatched: string[]; rejected: number; matchedOrders: number; ignoredPartial: number } | null>(null),
     [competitorSiteMatches, setCompetitorSiteMatches] = useState<Record<string, string>>({}),
@@ -3340,6 +3341,50 @@ function Config({
       setStatus(`识别到 ${parsed.stations.length} 个场站；请核对价格和站点资料后确认`);
     } catch (error) { setStatus(error instanceof Error ? error.message : "新站明细读取失败"); }
   };
+  const readExternalPriceFile = async (file?: File) => {
+    if (!file) return;
+    setStatus("正在识别对外电价…");
+    try {
+      const parsed = parseStationDetailRows(await readWorkbookSheets(file), dataWeek);
+      setExternalPriceImport({ stations: parsed.stations, week: dataWeek, filename: file.name });
+      setStatus(`识别到 ${parsed.stations.length} 个场站，请确认生效周次及匹配结果`);
+    } catch (error) { setStatus(error instanceof Error ? error.message : "对外电价读取失败"); }
+  };
+  const confirmExternalPriceImport = async () => {
+    if (!externalPriceImport) return;
+    const response = await dashboardFetch("/api/dashboard-state", { cache: "no-store" });
+    if (!response.ok) { setStatus("无法读取最新配置，价格未保存"); return; }
+    setSavingImport(true);
+    try {
+      const shared = await response.json() as { configs?: Record<string, StationConfig>; stationData?: S[] };
+      if (!shared.configs || !shared.stationData?.length) throw new Error("最新配置或周报数据为空，价格未保存");
+      const next = { ...shared.configs };
+      let count = 0;
+      const affected = new Set<string>();
+      for (const item of externalPriceImport.stations) {
+        const name = stations.find((station) => station.name === item.name || safeJson<string[]>(cfg[station.name]?.stationAliasesJson, []).includes(item.name))?.name;
+        if (!name || !item.config.electricityPricesJson || !item.config.servicePricesJson) continue;
+        const current = { ...emptyConfig, ...next[name] };
+        const incoming = item.config;
+        for (const field of ["electricityPricesJson", "servicePricesJson", "externalPricesJson"] as const) {
+          const oldPrices = safeJson<Record<string, PeriodPrice>>(current[field], {});
+          const newPrices = safeJson<Record<string, PeriodPrice>>(incoming[field], {});
+          current[field] = JSON.stringify({ ...oldPrices, [externalPriceImport.week]: Object.values(newPrices)[0] });
+        }
+        next[name] = current;
+        affected.add(name);
+        count++;
+      }
+      if (!count) throw new Error("没有匹配且价格完整的场站，价格未保存");
+      const repriced = recalculateStationPricesFromWeek(shared.stationData, next, affected, externalPriceImport.week);
+      await saveDashboardPatch({ configs: next, stationData: repriced });
+      window.dispatchEvent(new CustomEvent("dashboard-remote-configs", { detail: next }));
+      window.dispatchEvent(new Event("dashboard-refresh-requested"));
+      setExternalPriceImport(null);
+      setStatus(`${externalPriceImport.week} 对外电价已更新 ${count} 站；后续未导入的周次沿用本次价格，历史周次不变。请核对后发布更新`);
+    } catch (error) { setStatus(error instanceof Error ? error.message : "对外电价保存失败"); }
+    finally { setSavingImport(false); }
+  };
   const confirmNewStations = async () => {
     if (!newStationImport) return;
     const fresh = newStationImport.stations.filter((item) => !stations.some((station) => station.name === item.name));
@@ -3485,6 +3530,7 @@ function Config({
         </div>
         <div className="config-actions">
           {configSection === "newStation" && <label className="upload-button"><input type="file" accept=".xlsx" onChange={(event) => { void readNewStationFile(event.target.files?.[0]); event.target.value = ""; }} />导入新站明细 Excel</label>}
+          {configSection === "weekly" && <label className="upload-button"><input type="file" accept=".xlsx" onChange={(event) => { void readExternalPriceFile(event.target.files?.[0]); event.target.value = ""; }} />导入对外电价</label>}
           {configSection === "weekly" && <label className="upload-button">
             <input
               type="file"
@@ -3535,6 +3581,17 @@ function Config({
           ["profiles", "场站资料"], ["accounts", "账号权限"],
         ] as const).map(([section, title]) => <button key={section} type="button" className={configSection === section ? "active" : ""} aria-current={configSection === section ? "page" : undefined} onClick={() => setConfigSection(section)}>{title}</button>)}
       </nav>
+      {configSection === "weekly" && externalPriceImport && <section className="repeat-import-preview" aria-label="对外电价导入预览">
+        <div><strong>对外电价导入预览 · {externalPriceImport.filename}</strong><span>仅更新所选周次；之后沿用至下一次导入</span></div>
+        <label>生效周次 <select value={externalPriceImport.week} onChange={(event) => setExternalPriceImport({ ...externalPriceImport, week: event.target.value })}>{allWeeks().map((week) => <option key={week} value={week}>{week}</option>)}</select></label>
+        <table><thead><tr><th>文件场站</th><th>匹配结果</th><th>尖 / 峰 / 平 / 谷总价</th></tr></thead><tbody>{externalPriceImport.stations.map((item) => {
+          const name = stations.find((station) => station.name === item.name || safeJson<string[]>(cfg[station.name]?.stationAliasesJson, []).includes(item.name))?.name;
+          const price = safeJson<Record<string, PeriodPrice>>(item.config.externalPricesJson, {});
+          const total = Object.values(price)[0];
+          return <tr key={item.name}><td>{item.name}</td><td>{name || "未匹配，跳过"}</td><td>{total ? [total.peak, total.high, total.flat, total.valley].map((value) => value || "—").join(" / ") : "价格不完整，跳过"}</td></tr>;
+        })}</tbody></table>
+        <div className="repeat-import-actions"><button type="button" onClick={() => setExternalPriceImport(null)}>取消</button><button type="button" disabled={savingImport} onClick={() => void confirmExternalPriceImport()}>{savingImport ? "保存中…" : "确认导入对外电价"}</button></div>
+      </section>}
       {configSection === "weekly" && repeatImport && <section className="repeat-import-preview" aria-label="复购率导入预览">
         <div><strong>会员复购分析预览</strong><span>有效订单 {repeatImport.matchedOrders.toLocaleString("zh-CN")} 笔 · 排除无效订单 {repeatImport.rejected.toLocaleString("zh-CN")} 笔</span></div>
         <table><thead><tr><th>周次</th><th>复购率</th><th>跨周留存</th><th>可识别会员</th></tr></thead><tbody>{repeatImport.weeks.map((week) => {
@@ -3920,7 +3977,7 @@ function Config({
             </div>
           ))}
         </div>
-        <div className="weekly-price-group"><b>本站平台计费原价（采集日期 {originalObservedDates[priceWeek] || "待补充"}；实际生效日期待核对）</b><div className="weekly-grid">{periods.map(([key, label]) => <label key={key}>{label}<input disabled={!editing} value={displayOriginalPrices[key] || ""} onChange={(event) => setOriginalPrice(key, event.target.value)} placeholder="待补充 元/kWh" /></label>)}</div></div>
+        <div className="weekly-price-group"><b>本站平台计费原价（采集日期 {originalObservedDates[priceWeek] || "待补充"}；实际生效日期待核对）</b>{!Object.values(displayOriginalPrices).some(Boolean) && <small>此项尚未采集；上方结算电费和服务费仍按最近已生效周次延续。</small>}<div className="weekly-grid">{periods.map(([key, label]) => <label key={key}>{label}<input disabled={!editing} value={displayOriginalPrices[key] || ""} onChange={(event) => setOriginalPrice(key, event.target.value)} placeholder="待补充 元/kWh" /></label>)}</div></div>
         <div className="weekly-price-group"><b>已导入活动外显价（平台待标注，仅竞站对比）</b><div className="weekly-grid">{periods.map(([key, label]) => <label key={key}>{label}<input disabled={!editing} value={displayMarketPrices[key] || ""} onChange={(event) => setMarketPrice("已导入", key, event.target.value)} placeholder="元/kWh" /></label>)}</div></div>
         <div className="weekly-price-group"><b>市场外显活动价 · 新电途（仅竞站对比）</b><div className="weekly-grid">{periods.map(([key, label]) => <label key={key}>{label}<input disabled={!editing} value={resolveWeeklyPrice(marketByPlatform["新电途"] ? JSON.stringify(marketByPlatform["新电途"]) : "", priceWeek)[key] || ""} onChange={(event) => setMarketPrice("新电途", key, event.target.value)} placeholder="元/kWh" /></label>)}</div></div>
         <div className="weekly-price-group"><b>市场外显活动价 · 快电（仅竞站对比）</b><div className="weekly-grid">{periods.map(([key, label]) => <label key={key}>{label}<input disabled={!editing} value={resolveWeeklyPrice(marketByPlatform["快电"] ? JSON.stringify(marketByPlatform["快电"]) : "", priceWeek)[key] || ""} onChange={(event) => setMarketPrice("快电", key, event.target.value)} placeholder="元/kWh" /></label>)}</div></div>
