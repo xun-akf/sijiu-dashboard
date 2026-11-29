@@ -45,10 +45,12 @@ export function MemberRepeatAnalysis({ week, previousWeek, operator, station, al
     : relevant.has(station));
   const current = permitted ? scope.modes[mode][week] : undefined;
   const previous = permitted && previousWeek ? scope.modes[mode][previousWeek] : undefined;
+  const hasData = current?.repeat != null || current?.returning != null || current?.energy != null;
 
   return <details className="member-repeat-card kpi">
-    <summary><span>会员复购 <strong>{percent(current?.repeat)}</strong></span><small>展开查看留存与电量贡献 ▾</small></summary>
+    <summary><span>会员复购 <strong className={current?.repeat == null ? "member-repeat-unavailable" : undefined}>{current?.repeat == null ? "暂无数据" : percent(current.repeat)}</strong></span><small>{hasData ? "展开查看留存与电量贡献 ▾" : "查看数据状态 ▾"}</small></summary>
     <div className="member-repeat-detail">
+    {hasData ? <>
     <div className="member-repeat-mode-picker" onKeyDown={(event) => { if (event.key === "Escape") setModeMenuOpen(false); }}>
       <span>充电模式</span><button type="button" aria-label="选择充电模式" aria-expanded={modeMenuOpen} aria-haspopup="listbox" onClick={() => setModeMenuOpen(!modeMenuOpen)}>
         {mode === "all" ? "全部" : mode === "fast" ? "快充" : "慢充"}<span aria-hidden="true">⌄</span>
@@ -67,6 +69,7 @@ export function MemberRepeatAnalysis({ week, previousWeek, operator, station, al
           <td>{delta == null ? "暂无数据" : `${delta > 0 ? "+" : ""}${delta.toFixed(2)} 个百分点`}</td></tr>;
       })}</tbody>
     </table>
+    </> : <p className="member-repeat-empty">该周暂无会员订单数据</p>}
     </div>
   </details>;
 }
