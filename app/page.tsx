@@ -39,6 +39,7 @@ import { parseImportNumber, validateDashboardData, type ValidationReport } from 
 import { weekLabelFromDateUtc } from "@/lib/weekly-period.mjs";
 import { matchStationNames, type StationMatch } from "@/lib/station-matching";
 import { parseStationDetailRows } from "@/lib/station-profile-import.mjs";
+import { parseExternalPriceRows } from "@/lib/external-price-import.mjs";
 import { calculateOperatingMetrics, missingMetricConfigs, normalizeTouEnergy, recalculateStationPricesFromWeek, resolveMonthlyCost, resolveWeeklyPrice, type EnergyRecord } from "@/lib/operating-metrics";
 import ChargingModePage from "@/components/charging-mode-page";
 import PeriodViews from "@/components/period-views";
@@ -212,6 +213,10 @@ const safeJson = <T,>(value: string, fallback: T): T => {
     return fallback;
   }
 };
+const externalNameKey = (name: string) => name.replace(/[\s\-—_（）()【】\[\]·]/g, "").toLowerCase();
+const matchExternalPriceStation = (name: string, stations: S[], configs: Record<string, StationConfig>) =>
+  stations.find((station) => [station.name, ...safeJson<string[]>(configs[station.name]?.stationAliasesJson, [])]
+    .some((candidate) => externalNameKey(candidate) === externalNameKey(name)))?.name;
 const weekOrderValue = (week: string) => {
   const match = week.replace(/\s/g, "").match(/^(?:(\d{4})年)?(\d{1,2})月(?:第)?(\d+)周$/);
   return Number(match?.[1] || 2026) * 1000 + Number(match?.[2] || 0) * 10 + Number(match?.[3] || 0);
@@ -2970,7 +2975,7 @@ function Config({
       source: S[];
     } | null>(null),
     [newStationImport, setNewStationImport] = useState<{ stations: ReturnType<typeof parseStationDetailRows>["stations"]; week: string; filename: string } | null>(null),
-    [externalPriceImport, setExternalPriceImport] = useState<{ stations: ReturnType<typeof parseStationDetailRows>["stations"]; week: string; filename: string } | null>(null),
+    [externalPriceImport, setExternalPriceImport] = useState<{ stations: ReturnType<typeof parseExternalPriceRows>["stations"]; warnings: string[]; week: string; filename: string } | null>(null),
     [competitorImport, setCompetitorImport] = useState<{ sites: ReturnType<typeof parseCompetitorRows>; week: string; filename: string } | null>(null),
     [repeatImport, setRepeatImport] = useState<{ next: RepeatData; weeks: string[]; summary: Record<string, RepeatMetrics>; unmatched: string[]; rejected: number; matchedOrders: number; ignoredPartial: number } | null>(null),
     [competitorSiteMatches, setCompetitorSiteMatches] = useState<Record<string, string>>({}),
@@ -3347,9 +3352,9 @@ function Config({
     if (!file) return;
     setStatus("正在识别对外电价…");
     try {
-      const parsed = parseStationDetailRows(await readWorkbookSheets(file), dataWeek);
-      setExternalPriceImport({ stations: parsed.stations, week: dataWeek, filename: file.name });
-      setStatus(`识别到 ${parsed.stations.length} 个场站，请确认生效周次及匹配结果`);
+      const parsed = parseExternalPriceRows(await readWorkbookSheets(file));
+      setExternalPriceImport({ stations: parsed.stations, warnings: parsed.warnings, week: dataWeek, filename: file.name });
+      setStatus(`识别到 ${parsed.stations.length} 个唯一价格场站，另有 ${parsed.warnings.length} 行需单独核对；请确认生效周次`);
     } catch (error) { setStatus(error instanceof Error ? error.message : "对外电价读取失败"); }
   };
   const confirmExternalPriceImport = async () => {
@@ -3364,14 +3369,12 @@ function Config({
       let count = 0;
       const affected = new Set<string>();
       for (const item of externalPriceImport.stations) {
-        const name = stations.find((station) => station.name === item.name || safeJson<string[]>(cfg[station.name]?.stationAliasesJson, []).includes(item.name))?.name;
-        if (!name || !item.config.electricityPricesJson || !item.config.servicePricesJson) continue;
+        const name = matchExternalPriceStation(item.name, stations, next);
+        if (!name) continue;
         const current = { ...emptyConfig, ...next[name] };
-        const incoming = item.config;
-        for (const field of ["electricityPricesJson", "servicePricesJson", "externalPricesJson"] as const) {
+        for (const [field, price] of [["electricityPricesJson", item.electricity], ["servicePricesJson", item.service], ["externalPricesJson", item.total]] as const) {
           const oldPrices = safeJson<Record<string, PeriodPrice>>(current[field], {});
-          const newPrices = safeJson<Record<string, PeriodPrice>>(incoming[field], {});
-          current[field] = JSON.stringify({ ...oldPrices, [externalPriceImport.week]: Object.values(newPrices)[0] });
+          current[field] = JSON.stringify({ ...oldPrices, [externalPriceImport.week]: price });
         }
         next[name] = current;
         affected.add(name);
@@ -3587,11 +3590,11 @@ function Config({
         <div><strong>对外电价导入预览 · {externalPriceImport.filename}</strong><span>仅更新所选周次；之后沿用至下一次导入</span></div>
         <label>生效周次 <select value={externalPriceImport.week} onChange={(event) => setExternalPriceImport({ ...externalPriceImport, week: event.target.value })}>{allWeeks().map((week) => <option key={week} value={week}>{week}</option>)}</select></label>
         <table><thead><tr><th>文件场站</th><th>匹配结果</th><th>尖 / 峰 / 平 / 谷总价</th></tr></thead><tbody>{externalPriceImport.stations.map((item) => {
-          const name = stations.find((station) => station.name === item.name || safeJson<string[]>(cfg[station.name]?.stationAliasesJson, []).includes(item.name))?.name;
-          const price = safeJson<Record<string, PeriodPrice>>(item.config.externalPricesJson, {});
-          const total = Object.values(price)[0];
-          return <tr key={item.name}><td>{item.name}</td><td>{name || "未匹配，跳过"}</td><td>{total ? [total.peak, total.high, total.flat, total.valley].map((value) => value || "—").join(" / ") : "价格不完整，跳过"}</td></tr>;
+          const name = matchExternalPriceStation(item.name, stations, cfg);
+          const total = item.total;
+          return <tr key={item.name}><td>{item.name}</td><td>{name || "未匹配，跳过"}</td><td>{[total.peak, total.high, total.flat, total.valley].map((value) => value || "—").join(" / ")}</td></tr>;
         })}</tbody></table>
+        {!!externalPriceImport.warnings.length && <p>需单独核对：{externalPriceImport.warnings.join("；")}</p>}
         <div className="repeat-import-actions"><button type="button" onClick={() => setExternalPriceImport(null)}>取消</button><button type="button" disabled={savingImport} onClick={() => void confirmExternalPriceImport()}>{savingImport ? "保存中…" : "确认导入对外电价"}</button></div>
       </section>}
       {configSection === "weekly" && repeatImport && <section className="repeat-import-preview" aria-label="复购率导入预览">
