@@ -41,6 +41,7 @@ import { matchStationNames, type StationMatch } from "@/lib/station-matching";
 import { parseStationDetailRows } from "@/lib/station-profile-import.mjs";
 import { parseExternalPriceRows } from "@/lib/external-price-import.mjs";
 import { calculateOperatingMetrics, missingMetricConfigs, normalizeTouEnergy, recalculateStationPricesFromWeek, resolveMonthlyCost, resolveWeeklyPrice, type EnergyRecord } from "@/lib/operating-metrics";
+import { industrialRegion } from "@/lib/industrial-cost";
 import ChargingModePage from "@/components/charging-mode-page";
 import PeriodViews from "@/components/period-views";
 import { ModeImportPanel } from "@/components/mode-import-panel";
@@ -4069,12 +4070,24 @@ function Config({
                       <select
                         disabled={!editing}
                         className="config-input"
-                        value={c.purchaseCostType}
-                        onChange={(e) => update(s.name, "purchaseCostType", e.target.value)}
+                        value={(c.purchaseCostType || c.billingType) === "大工业电价"
+                          ? (!c.costRegion && /广州|黄埔|番禺/.test(`${c.location} ${s.name}`)
+                            ? "大工业电价" : `${industrialRegion(c, s.name)}大工业电价`)
+                          : c.purchaseCostType || c.billingType}
+                        onChange={(e) => {
+                          const selected = e.target.value;
+                          if (selected === "广东大工业电价" || selected === "四川大工业电价") {
+                            update(s.name, "costRegion", selected.slice(0, 2));
+                            if (c.purchaseCostType || c.billingType !== "大工业电价") update(s.name, "purchaseCostType", "大工业电价");
+                          } else update(s.name, "purchaseCostType", selected);
+                        }}
                         aria-label={`${s.name}购电成本口径`}
                       >
-                        <option value="">跟随原计费类型</option>
-                        {billingTypes.map((x) => <option key={x} value={x}>{x}</option>)}
+                        <option value="大工业电价" disabled>大工业电价（地区待核对）</option>
+                        <option value="广东大工业电价">广东大工业电价</option>
+                        <option value="四川大工业电价">四川大工业电价</option>
+                        <option value="售电价">售电价</option>
+                        <option value="一口价">一口价</option>
                       </select>
                     </TableCell>
                     <TableCell>
