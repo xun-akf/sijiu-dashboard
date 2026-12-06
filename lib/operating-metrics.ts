@@ -71,7 +71,7 @@ export function resolveMonthlyCost(config: MetricConfig, monthly: MetricConfig, 
   // The shared industrial price can correct an old station template. A station's
   // contracted electricity cost is specific to that station and must win.
   const candidates = monthlyCostCandidates(own, shared, year, month, costType, config);
-  return (copiedPeak && !config.costRegion ? sharedMonth : undefined) ?? candidates.find((price) => price != null) ?? emptyPrice();
+  return (copiedPeak && !config.costRegion && !shared[yearMonth]?.["四川大工业电价"] ? sharedMonth : undefined) ?? candidates.find((price) => price != null) ?? emptyPrice();
 }
 
 export function resolveMonthlyGridFee(config: MetricConfig, monthly: MetricConfig, year: number, month: number): number {
