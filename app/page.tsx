@@ -39,7 +39,7 @@ import { parseImportNumber, validateDashboardData, type ValidationReport } from 
 import { weekLabelFromDateUtc } from "@/lib/weekly-period.mjs";
 import { matchStationNames, type StationMatch } from "@/lib/station-matching";
 import { parseStationDetailRows } from "@/lib/station-profile-import.mjs";
-import { calculateOperatingMetrics, missingMetricConfigs, normalizeTouEnergy, recalculateStationPricesFromWeek, resolveWeeklyPrice, type EnergyRecord } from "@/lib/operating-metrics";
+import { calculateOperatingMetrics, missingMetricConfigs, normalizeTouEnergy, recalculateStationPricesFromWeek, resolveMonthlyCost, resolveWeeklyPrice, type EnergyRecord } from "@/lib/operating-metrics";
 import ChargingModePage from "@/components/charging-mode-page";
 import PeriodViews from "@/components/period-views";
 import { ModeImportPanel } from "@/components/mode-import-panel";
@@ -127,6 +127,7 @@ type StationConfig = {
   guns: string;
   billingType: string;
   purchaseCostType: string;
+  costRegion: string;
   location: string;
   customers: string;
   weather: string;
@@ -164,6 +165,7 @@ const emptyConfig: StationConfig = {
   guns: "",
   billingType: "大工业电价",
   purchaseCostType: "",
+  costRegion: "",
   location: "",
   customers: "",
   weather: "",
@@ -3033,7 +3035,7 @@ function Config({
       ["flat", "平段"],
       ["valley", "谷段"],
     ],
-    types = ["大工业电价", "售电价"],
+    types = ["广东大工业电价", "四川大工业电价", "售电价"],
     billingTypes = ["大工业电价", "售电价", "一口价"],
     togglePanel = (key: string) => setOpenPanels((current) => ({ ...current, [key]: !current[key] })),
     toggleEditablePanel = (key: string) => {
@@ -3048,7 +3050,7 @@ function Config({
           ...storedCosts,
           [`${costYear}-${month}`]: {
             ...costs[month],
-            [type]: { ...blankPrice(), ...costs[month]?.[type], [key]: value },
+            [type]: { ...blankPrice(), ...(type === "广东大工业电价" ? safeJson<Record<string, Record<string, PeriodPrice>>>(cfg["麦电-佛山创雄华府充电站"]?.monthlyCostsJson, {})[`${costYear}-${month}`]?.["大工业电价"] : type === "四川大工业电价" ? costs[month]?.["大工业电价"] : undefined), ...costs[month]?.[type], [key]: value },
           },
         }),
       ),
@@ -3249,7 +3251,7 @@ function Config({
             flat: stationCfg.unifiedPrice,
             valley: stationCfg.unifiedPrice,
           }
-        : costs[monthKey]?.[purchaseCostType] || blankPrice(),
+        : resolveMonthlyCost(stationCfg, monthly, weekParts(priceWeek).year, Number(monthKey), purchaseCostType),
     salePrice = {
       peak: String(Number(displayElectricityPrices.peak || 0) + Number(displayServicePrices.peak || 0)),
       high: String(Number(displayElectricityPrices.high || 0) + Number(displayServicePrices.high || 0)),
@@ -3903,11 +3905,11 @@ function Config({
         <div className="section-head">
           <div>
             <h3>{weekParts(dataWeek).year}年1–12月电费成本</h3>
-            <p>大工业电价与售电价按月匹配；一口价在下方按场站单独设置。</p>
+            <p>广东、四川大工业电价分别按月配置；佛山创雄使用广东成本。一口价在下方按场站单独设置。</p>
           </div>
           <div className="config-actions"><select value={month} onChange={(e) => setMonth(e.target.value)}>{Array.from({ length: 12 }, (_, i) => <option key={i + 1} value={i + 1}>{weekParts(dataWeek).year}年{i + 1}月</option>)}</select><button className="panel-toggle" onClick={() => toggleEditablePanel("cost")}>{openPanels.cost ? "收起" : "详情/编辑"}</button></div>
         </div>
-        {!openPanels.cost ? <div className="compact-config-summary"><span>{weekParts(dataWeek).year}年{month}月成本配置</span><span>大工业电价、售电价及电网过路费</span><b>{Object.values(costs[month]?.["大工业电价"] || {}).filter(Boolean).length}/4 时段已配置</b></div> : <><div className="price-matrix">
+        {!openPanels.cost ? <div className="compact-config-summary"><span>{weekParts(dataWeek).year}年{month}月成本配置</span><span>广东、四川大工业电价及售电价</span><b>广东 {Object.values(costs[month]?.["广东大工业电价"] || {}).filter(Boolean).length}/4 · 四川 {Object.values(costs[month]?.["四川大工业电价"] || costs[month]?.["大工业电价"] || {}).filter(Boolean).length}/4</b></div> : <><div className="price-matrix">
           <div className="matrix-row header">
             <b>计费类型</b>
             {periods.map(([, label]) => (
@@ -3921,7 +3923,7 @@ function Config({
                 <input
                   key={key}
                   disabled={!editing}
-                  value={costs[month]?.[type]?.[key] || ""}
+                  value={(costs[month]?.[type] || (type === "四川大工业电价" ? costs[month]?.["大工业电价"] : undefined) || (type === "广东大工业电价" ? safeJson<Record<string, Record<string, PeriodPrice>>>(cfg["麦电-佛山创雄华府充电站"]?.monthlyCostsJson, {})[`${costYear}-${month}`]?.["大工业电价"] : undefined))?.[key] || ""}
                   onChange={(e) => setCost(type, key, e.target.value)}
                   placeholder="元/kWh"
                 />
@@ -3929,7 +3931,7 @@ function Config({
             </div>
           ))}
         </div>
-        {costYear === 2026 && month === "10" && costs[month]?.["大工业电价"]?.flat === "0.723618" && <p className="cost-check-note">10月平段成本请核对：草稿现存 0.723618 元/度，您此前提供的参考值为 0.495329 元/度。此处仅提示，未自动改价。</p>}
+        {costYear === 2026 && month === "10" && (costs[month]?.["四川大工业电价"] || costs[month]?.["大工业电价"])?.flat === "0.723618" && <p className="cost-check-note">四川10月平段成本请核对：草稿现存 0.723618 元/度，您此前提供的参考值为 0.495329 元/度。此处仅提示，未自动改价。</p>}
         <label className="grid-fee-field">
           售电价电网过路费
           <input
@@ -3940,7 +3942,7 @@ function Config({
           />
         </label>
         <small className="cost-source">
-          已从Excel表2导入1–12月售电价及电网过路费，从表3导入3–8月大工业电价；源表空白月份保持空白。
+          历史大工业电价按四川价格显示；广东价格优先使用本板块配置，佛山创雄已有的场站价格保留。源表空白月份保持空白。
         </small>
         </>}
       </div>

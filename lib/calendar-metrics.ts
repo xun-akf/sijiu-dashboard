@@ -1,4 +1,5 @@
 import { normalizeTouPrice, resolveWeeklyPrice, type MetricConfig, type TouKey } from "./operating-metrics";
+import { monthlyCostCandidates } from "./industrial-cost";
 import { weekLabelFromDateUtc } from "./weekly-period.mjs";
 import type { CalendarEnergyRow } from "./mode-data";
 
@@ -16,12 +17,12 @@ export function calculateCalendarDay(row:CalendarEnergyRow,config:MetricConfig,m
   const electricity=normalizeTouPrice(resolveWeeklyPrice(config.electricityPricesJson||"",week));
   const external=normalizeTouPrice(resolveWeeklyPrice(config.externalPricesJson||"",week));
   const costType=config.purchaseCostType||config.billingType||"大工业电价";
-  let costs:Record<string,Record<string,Record<string,string>>>;
+  let costs:Record<string,Record<string,Record<string,string>>>,sharedCosts:typeof costs;
   let fees:Record<string,string>;
-  try{costs=JSON.parse(config.monthlyCostsJson||monthly.monthlyCostsJson||"{}");fees=JSON.parse(config.gridFeesJson||monthly.gridFeesJson||"{}");}
+  try{costs=JSON.parse(config.monthlyCostsJson||"{}");sharedCosts=JSON.parse(monthly.monthlyCostsJson||"{}");fees=JSON.parse(config.gridFeesJson||monthly.gridFeesJson||"{}");}
   catch{return blank;}
   const cost=costType==="一口价"?Object.fromEntries(keys.map((key)=>[key,config.unifiedPrice]))
-    :(costs[month]||costs[shortMonth])?.[costType];
+    :monthlyCostCandidates(costs,sharedCosts,date.getUTCFullYear(),Number(shortMonth),costType,config).find((price)=>price!=null);
   const gridFee=costType==="售电价"?Number(fees[month]??fees[shortMonth]??0):0;
   const has=(price:Record<string,string|undefined>|undefined,key:TouKey)=>price?.[key]!=="" && price?.[key]!=null && Number.isFinite(Number(price[key]));
   const useExternal=Boolean(config.purchaseCostType) && keys.every((key)=>has(external,key));

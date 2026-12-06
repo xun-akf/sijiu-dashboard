@@ -1,3 +1,4 @@
+import { monthlyCostCandidates } from "./industrial-cost";
 export type TouKey = "peak" | "high" | "flat" | "valley";
 export type TouPrice = Record<TouKey, string>;
 
@@ -41,7 +42,7 @@ export function normalizeTouEnergy<T extends EnergyRecord>(record: T): T {
 }
 export type MetricConfig = {
   guns?: string;
-  billingType?: string; purchaseCostType?: string; unifiedPrice?: string; servicePricesJson?: string;
+  billingType?: string; purchaseCostType?: string; costRegion?: string; location?: string; unifiedPrice?: string; servicePricesJson?: string;
   externalPricesJson?: string; marketPricesByPlatformJson?: string; settlementTotalPricesJson?: string;
   electricityPricesJson?: string; monthlyCostsJson?: string; gridFeesJson?: string;
 };
@@ -69,9 +70,8 @@ export function resolveMonthlyCost(config: MetricConfig, monthly: MetricConfig, 
     && stationMonth.peak !== sharedMonth.peak;
   // The shared industrial price can correct an old station template. A station's
   // contracted electricity cost is specific to that station and must win.
-  return costType === "大工业电价"
-    ? (copiedPeak ? sharedMonth : stationMonth) ?? sharedMonth ?? own[String(month)]?.[costType] ?? shared[String(month)]?.[costType] ?? emptyPrice()
-    : own[yearMonth]?.[costType] ?? own[String(month)]?.[costType] ?? shared[yearMonth]?.[costType] ?? shared[String(month)]?.[costType] ?? emptyPrice();
+  const candidates = monthlyCostCandidates(own, shared, year, month, costType, config);
+  return (copiedPeak && !config.costRegion ? sharedMonth : undefined) ?? candidates.find((price) => price != null) ?? emptyPrice();
 }
 
 export function resolveMonthlyGridFee(config: MetricConfig, monthly: MetricConfig, year: number, month: number): number {

@@ -103,6 +103,7 @@ export function sundaySaturdayRange(label: string) {
   return {start:sunday.toISOString().slice(0,10),end:saturday.toISOString().slice(0,10)};
 }
 
+import { monthlyCostCandidates } from "./industrial-cost";
 export type TariffVersion = {
   station_name: string; charging_mode: "all" | ChargingMode;
   effective_from: string; effective_until: string | null;
@@ -110,7 +111,7 @@ export type TariffVersion = {
 };
 export type OperatingResult = { electricityRevenue: number | null; serviceRevenue: number | null; profit: number | null };
 type CostConfig = {
-  purchaseCostType?: string; billingType?: string; unifiedPrice?: string;
+  purchaseCostType?: string; billingType?: string; costRegion?: string; location?: string; unifiedPrice?: string;
   monthlyCostsJson?: string; gridFeesJson?: string;
 };
 type MonthlyCostConfig = { monthlyCostsJson?: string; gridFeesJson?: string };
@@ -156,9 +157,7 @@ export function classifyDayOperatingMetrics(
   const costType=stationConfig.purchaseCostType || stationConfig.billingType || "大工业电价";
   const perTou=costType==="一口价"
     ? Object.fromEntries(touKeys.map((key)=>[key,stationConfig.unifiedPrice]))
-    : costType==="大工业电价"
-      ? ownCosts[yearMonth]?.[costType] ?? sharedCosts[yearMonth]?.[costType] ?? ownCosts[month]?.[costType] ?? sharedCosts[month]?.[costType]
-      : ownCosts[yearMonth]?.[costType] ?? ownCosts[month]?.[costType] ?? sharedCosts[yearMonth]?.[costType] ?? sharedCosts[month]?.[costType];
+    : monthlyCostCandidates(ownCosts,sharedCosts,date.getUTCFullYear(),Number(month),costType,stationConfig,fact.stationName).find((price)=>price!=null);
   const gridFee=costType==="售电价" ? Number(ownFees[yearMonth] ?? sharedFees[yearMonth] ?? ownFees[month] ?? sharedFees[month] ?? 0) : 0;
   if (!Number.isFinite(gridFee)) return {electricityRevenue,serviceRevenue,profit:null};
   let profit=0;
