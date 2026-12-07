@@ -34,6 +34,7 @@ import {
 import data from "./dashboard-data.json";
 import { MemberRepeatAnalysis } from "@/components/member-repeat-analysis";
 import { analyzeRepeatWorkbook, type RepeatData, type RepeatMetrics } from "@/lib/member-repeat-import";
+import { readRepeatWorkbook } from "@/lib/repeat-workbook-reader.mjs";
 import { subscribeToDashboardChanges } from "@/lib/dashboard-realtime";
 import { parseImportNumber, validateDashboardData, type ValidationReport } from "@/lib/import-validation";
 import { weekLabelFromDateUtc } from "@/lib/weekly-period.mjs";
@@ -3499,7 +3500,7 @@ function Config({
       const { data: row, error } = await dashboardClient.from("dashboard_state").select("value").eq("key", "member_repeat_published").single();
       if (error || !row?.value) throw new Error("无法读取现有复购数据，请刷新后重试");
       const operators = Object.fromEntries(stations.map(({ name }) => [name, cfg[name]?.operator || stationCatalog.find((item) => item.name === name)?.operator || "四九实业"]));
-      const result = analyzeRepeatWorkbook(await readWorkbookSheets(file), row.value as RepeatData, operators);
+      const result = analyzeRepeatWorkbook(readRepeatWorkbook(new Uint8Array(await file.arrayBuffer())), row.value as RepeatData, operators);
       setRepeatImport(result);
       setStatus(`已核对 ${result.matchedOrders.toLocaleString("zh-CN")} 笔有效订单；请确认周次和复购率后更新`);
     } catch (error) { setStatus(error instanceof Error ? error.message : "订单分析失败"); }
