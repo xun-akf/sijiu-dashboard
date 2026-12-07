@@ -892,15 +892,9 @@ export default function Home() {
     if (!window.confirm("确认将当前草稿发布给所有只读端？")) return;
     setPublishing(true);
     try {
-      let response = await dashboardFetch("/api/dashboard-state", { method: "POST", credentials: "same-origin", headers: { "content-type": "application/json" }, body: JSON.stringify({ confirmWarnings: false }) });
-      let body = await response.json().catch(() => ({})) as { error?: string; report?: ValidationReport };
+      const response = await dashboardFetch("/api/dashboard-state", { method: "POST" });
+      const body = await response.json().catch(() => ({})) as { error?: string; report?: ValidationReport };
       if (body.report) setPublishReport(body.report);
-      if (response.status === 409 && body.report) {
-        const summary = body.report.issues.slice(0, 5).map((issue) => `${issue.station} · ${issue.week} · ${issue.field}：${issue.reason}`).join("\n");
-        if (!window.confirm(`发布校验发现${body.report.issues.length}项警告：\n\n${summary}${body.report.issues.length > 5 ? "\n…" : ""}\n\n确认这些警告后继续发布？`)) return;
-        response = await dashboardFetch("/api/dashboard-state", { method: "POST", credentials: "same-origin", headers: { "content-type": "application/json" }, body: JSON.stringify({ confirmWarnings: true }) });
-        body = await response.json().catch(() => ({}));
-      }
       if (!response.ok) {
         if (response.status === 422 && body.report) {
           setShowPublishIssues(true);

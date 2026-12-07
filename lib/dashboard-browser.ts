@@ -128,14 +128,12 @@ export async function dashboardFetch(input: RequestInfo | URL, init?: RequestIni
   if (method === "POST") {
     if (isAcceptanceDashboard) return jsonResponse({ error: "PR #5 验收环境禁止发布到正式版" }, 403);
     try {
-      const body = JSON.parse(String(init?.body || "{}")) as { confirmWarnings?: boolean };
       const [draft, published] = await Promise.all([
         readSharedState(dashboardClient, "operator"),
         readSharedState(dashboardClient, "viewer"),
       ]);
       const report = validateDashboardData(draft.stationData, published.stationData, { configs: draft.configs, allowPublishedHistory: true });
       if (report.status === "error") return jsonResponse({ error: "草稿存在严重数据错误，已禁止发布", report }, 422);
-      if (report.status === "warning" && !body.confirmWarnings) return jsonResponse({ error: "草稿存在校验警告，请确认后继续", report }, 409);
       await publishSharedState(dashboardClient);
       return jsonResponse({ ok: true, report });
     } catch (error) {
