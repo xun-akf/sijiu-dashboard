@@ -156,7 +156,7 @@ export function classifyDayOperatingMetrics(
   const yearMonth=`${date.getUTCFullYear()}-${month}`;
   const costType=stationConfig.purchaseCostType || stationConfig.billingType || "大工业电价";
   const perTou=costType==="一口价"
-    ? Object.fromEntries(touKeys.map((key)=>[key,stationConfig.unifiedPrice]))
+    ? ownCosts[yearMonth]?.["一口价"] ?? Object.fromEntries(touKeys.map((key)=>[key,stationConfig.unifiedPrice]))
     : monthlyCostCandidates(ownCosts,sharedCosts,date.getUTCFullYear(),Number(month),costType,stationConfig,fact.stationName).find((price)=>price!=null);
   const gridFee=costType==="售电价" ? Number(ownFees[yearMonth] ?? sharedFees[yearMonth] ?? ownFees[month] ?? sharedFees[month] ?? 0) : 0;
   if (!Number.isFinite(gridFee)) return {electricityRevenue,serviceRevenue,profit:null};

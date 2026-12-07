@@ -74,6 +74,12 @@ export function resolveMonthlyCost(config: MetricConfig, monthly: MetricConfig, 
   return (copiedPeak && !config.costRegion && !shared[yearMonth]?.["四川大工业电价"] ? sharedMonth : undefined) ?? candidates.find((price) => price != null) ?? emptyPrice();
 }
 
+export function resolveFixedCost(config: MetricConfig, year: number, month: number): TouPrice {
+  const own = parseMonthly<Record<string, TouPrice>>(config.monthlyCostsJson);
+  const override = own[`${year}-${month}`]?.["一口价"];
+  return override ?? Object.fromEntries((["peak", "high", "flat", "valley"] as TouKey[]).map((key) => [key, config.unifiedPrice || ""])) as TouPrice;
+}
+
 export function resolveMonthlyGridFee(config: MetricConfig, monthly: MetricConfig, year: number, month: number): number {
   // Contracted sale-price stations stopped paying the pass-through grid fee in September 2026.
   // Older station templates still contain a monthly fee; respect the effective date.
@@ -91,7 +97,7 @@ export function missingMetricConfigs(week: string, config: MetricConfig, monthly
   const weekPart = parts(week);
   const costType = config.purchaseCostType || config.billingType || "大工业电价";
   const rawCost = costType === "一口价"
-    ? Object.fromEntries(keys.map((key) => [key, config.unifiedPrice || ""])) as TouPrice
+    ? resolveFixedCost(config, weekPart.year, weekPart.month)
     : resolveMonthlyCost(config, monthly, weekPart.year, weekPart.month, costType);
   const cost = normalizeTouPrice({ ...emptyPrice(), ...rawCost });
   const valid = (price: TouPrice) => keys.every((key) => price[key] !== "" && Number.isFinite(Number(price[key])));
@@ -124,7 +130,7 @@ export function calculateOperatingMetrics(record: EnergyRecord, config: MetricCo
   const weekPart = parts(record.week);
   const costType = config.purchaseCostType || config.billingType || "大工业电价";
   const rawCost = costType === "一口价"
-    ? Object.fromEntries(keys.map((key) => [key, config.unifiedPrice || ""])) as TouPrice
+    ? resolveFixedCost(config, weekPart.year, weekPart.month)
     : resolveMonthlyCost(config, monthly, weekPart.year, weekPart.month, costType);
   const cost = normalizeTouPrice({ ...emptyPrice(), ...rawCost });
   const values = Object.fromEntries(keys.map((key) => [key, Number(record[key] || 0)])) as Record<TouKey, number>;

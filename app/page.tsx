@@ -41,7 +41,7 @@ import { weekLabelFromDateUtc } from "@/lib/weekly-period.mjs";
 import { matchStationNames, type StationMatch } from "@/lib/station-matching";
 import { parseStationDetailRows } from "@/lib/station-profile-import.mjs";
 import { parseExternalPriceRows } from "@/lib/external-price-import.mjs";
-import { calculateOperatingMetrics, missingMetricConfigs, normalizeTouEnergy, recalculateStationPricesFromWeek, resolveMonthlyCost, resolveWeeklyPrice, type EnergyRecord } from "@/lib/operating-metrics";
+import { calculateOperatingMetrics, missingMetricConfigs, normalizeTouEnergy, recalculateStationPricesFromWeek, resolveFixedCost, resolveMonthlyCost, resolveWeeklyPrice, type EnergyRecord } from "@/lib/operating-metrics";
 import { industrialRegion } from "@/lib/industrial-cost";
 import ChargingModePage from "@/components/charging-mode-page";
 import PeriodViews from "@/components/period-views";
@@ -3252,12 +3252,7 @@ function Config({
     purchaseCostType = stationCfg.purchaseCostType || stationCfg.billingType,
     costPrice =
       purchaseCostType === "一口价"
-        ? {
-            peak: stationCfg.unifiedPrice,
-            high: stationCfg.unifiedPrice,
-            flat: stationCfg.unifiedPrice,
-            valley: stationCfg.unifiedPrice,
-          }
+        ? resolveFixedCost(stationCfg, weekParts(priceWeek).year, Number(monthKey))
         : resolveMonthlyCost(stationCfg, monthly, weekParts(priceWeek).year, Number(monthKey), purchaseCostType),
     salePrice = {
       peak: String(Number(displayElectricityPrices.peak || 0) + Number(displayServicePrices.peak || 0)),

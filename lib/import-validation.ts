@@ -40,7 +40,7 @@ const missingMetricConfigs = (week: string, config: MetricConfig, monthly: Metri
   const part = weekParts(week), month = String(part.month), yearMonth = `${part.year}-${part.month}`;
   const costType = config.purchaseCostType || config.billingType || "大工业电价";
   const ownCosts = (() => { try { return JSON.parse(config.monthlyCostsJson || "{}"); } catch { return {}; } })();
-  const rawCost = costType === "一口价" ? Object.fromEntries(Object.keys(blank()).map((key) => [key, config.unifiedPrice || ""])) as Price : monthlyCostCandidates<Price>(ownCosts, costs, part.year, part.month, costType, config).find((price) => price != null) || blank();
+  const rawCost = costType === "一口价" ? ownCosts[yearMonth]?.["一口价"] || Object.fromEntries(Object.keys(blank()).map((key) => [key, config.unifiedPrice || ""])) as Price : monthlyCostCandidates<Price>(ownCosts, costs, part.year, part.month, costType, config).find((price) => price != null) || blank();
   const cost = { ...blank(), ...rawCost, peak: rawCost.peak || rawCost.high, high: rawCost.high || rawCost.peak };
   const valid = (price: Price) => Object.values(price).every((value) => value !== "" && Number.isFinite(Number(value)));
   return [...(!valid(service) ? ["服务费价格"] : []), ...(!(config.purchaseCostType ? valid(external) : valid(electricity)) ? [config.purchaseCostType ? "外显价格" : "售电价格"] : []), ...(!valid(cost) ? [costType === "一口价" ? "一口价成本" : `${costType}成本`] : [])];
