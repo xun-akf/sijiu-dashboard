@@ -997,11 +997,10 @@ export default function Home() {
                 if (editing && !window.confirm("当前可能有未保存的修改，刷新将重新读取已保存数据。确认刷新？")) return;
                 window.location.reload();
               }}
-              disabled={refreshing}
-              title="刷新数据"
+              title="重新读取已保存的看板数据"
             >
               <RefreshCw />
-              <span>{refreshing ? "刷新中…" : "刷新"}</span>
+              <span>刷新</span>
             </button>
             {refreshMessage && <span role="status" aria-live="polite">{refreshMessage}</span>}
             <button className="primary" onClick={() => setExporting(true)}>
