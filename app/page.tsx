@@ -3078,7 +3078,7 @@ function Config({
       if (!openPanels[key]) setEditing(true);
       togglePanel(key);
     },
-    setCost = (type: string, key: keyof PeriodPrice, value: string) =>
+    setCost = (type: string, key: keyof PeriodPrice, value: string) => {
       update(
         "__monthly__",
         "monthlyCostsJson",
@@ -3089,7 +3089,16 @@ function Config({
             [type]: { ...blankPrice(), ...(type === "广东大工业电价" ? safeJson<Record<string, Record<string, PeriodPrice>>>(cfg["麦电-佛山创雄华府充电站"]?.monthlyCostsJson, {})[`${costYear}-${month}`]?.["大工业电价"] : type === "四川大工业电价" ? costs[month]?.["大工业电价"] : undefined), ...costs[month]?.[type], [key]: value },
           },
         }),
-      ),
+      );
+      if (type === "售电价") {
+        for (const name of ["飞凡龙泉万达充电站", "飞凡金堂万达充电站", "飞凡都江堰充电站"]) {
+          const own = safeJson<Record<string, Record<string, PeriodPrice>>>(cfg[name]?.monthlyCostsJson, {});
+          const ym = `${costYear}-${month}`;
+          update(name, "monthlyCostsJson", JSON.stringify({...own, [ym]: {...own[ym],
+            [type]: {...blankPrice(), ...costs[month]?.[type], ...own[ym]?.[type], [key]: value}}}));
+        }
+      }
+    },
     setGridFee = (value: string) =>
       update(
         "__monthly__",
