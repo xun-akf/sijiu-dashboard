@@ -1165,6 +1165,8 @@ function totals(sn: string, wi: number) {
     comparableProfit = comparableProfitTotals(pairs);
   return {
     charge,
+    income: cur.filter(r=>r.electricityRevenue!=null && r.serviceRevenue!=null).reduce((n,r)=>n+Number(r.electricityRevenue)+Number(r.serviceRevenue),0),
+    incomeCoverage: cur.filter(r=>r.electricityRevenue!=null && r.serviceRevenue!=null).length,
     revenue,
     profit,
     chargeCoverage:cur.filter(r=>r.charge!=null).length,
@@ -1199,7 +1201,7 @@ function Overview({ wi, sn }: { wi: number; sn: string }) {
     prevMix = sumMix(Math.max(0, wi - 1));
   return (
     <>
-      <div className="kpi-grid">
+      <div className="kpi-grid overview-kpi-grid">
         <Kpi
           icon={<BatteryCharging />}
           label="总充电量"
@@ -1207,6 +1209,8 @@ function Overview({ wi, sn }: { wi: number; sn: string }) {
           change={t.cc}
           sub={`有记录 ${t.chargeCoverage}/${t.stationCount} 站`}
         />
+        <Kpi icon={<CircleDollarSign />} label={t.incomeCoverage<t.stationCount ? "收入（可核算小计）" : "收入"}
+          value={t.incomeCoverage ? money(t.income) : "金额待核算"} sub="售电收入＋服务费收入" />
         <Kpi
           icon={<CircleDollarSign />}
           label={t.serviceCoverage<t.stationCount?"服务费收入（可核算小计）":"服务费收入"}
@@ -1216,7 +1220,7 @@ function Overview({ wi, sn }: { wi: number; sn: string }) {
         />
         <Kpi
           icon={<Gauge />}
-          label={t.profitCoverage<t.stationCount?"经营毛利（可核算小计）":"经营毛利 / 利润"}
+          label={t.profitCoverage<t.stationCount?"毛利（可核算小计）":"毛利"}
           value={t.profitCoverage?money(t.profit):"金额待核算"}
           change={t.pc}
           sub={`可核算 ${t.profitCoverage}/${t.stationCount} 站`}

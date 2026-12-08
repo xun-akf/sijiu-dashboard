@@ -242,3 +242,45 @@ export function recalculateStationPricesFromWeek<T extends { name: string; recor
     }) } as T;
   });
 }
+
+/** Recalculate changed effective rates only; preserve actual revenues on cost-only edits. */
+export function recalculateChangedConfigurations<T extends { name: string; records: Array<EnergyRecord & Record<string, unknown>> }>(
+  stations:T[], previous:Record<string,MetricConfig>, next:Record<string,MetricConfig>,
+):T[] {
+  const keys:TouKey[]=["peak","high","flat","valley"];
+  return stations.map(station=>{
+    let changed=false;
+    const records=station.records.map(record=>{
+      const before=calculateOperatingMetrics(record,previous[station.name]||{},previous.__monthly__||{});
+      const after=calculateOperatingMetrics(record,next[station.name]||{},next.__monthly__||{});
+      const rateFields=["serviceRevenue","electricityRevenue","profit"] as const;
+      if(rateFields.every(k=>before[k]===after[k]))return record;
+      changed=true;
+      const revenueChanged=before.serviceRevenue!==after.serviceRevenue || before.electricityRevenue!==after.electricityRevenue;
+      if(after.profit==null || after.serviceRevenue==null || after.electricityRevenue==null)
+        throw new Error(station.name+" · "+record.week+" 缺少完整核算价格，未保存");
+      const result={...record};
+      if(revenueChanged){
+        result.serviceRevenue=after.serviceRevenue;result.electricityRevenue=after.electricityRevenue;
+        result.profit=after.profit;
+        for(const key of keys){result[key+"ServiceRevenue"]=after.periodService[key];result[key+"Profit"]=after.periodProfit[key];}
+      }else{
+        if(before.profit==null || record.profit==null)result.profit=after.profit;
+        else result.profit=Number(record.profit)+after.profit-before.profit;
+        for(const key of keys)result[key+"Profit"]=record[key+"Profit"]!=null && before.periodProfit[key]!=null
+          ? Number(record[key+"Profit"])+Number(after.periodProfit[key])-Number(before.periodProfit[key])
+          : after.periodProfit[key];
+      }
+      const charge=Number(record.charge||0);
+      result.servicePerKwh=charge?Number(result.serviceRevenue)/charge:null;
+      result.electricityProfitPerKwh=charge?(Number(result.profit)-Number(result.serviceRevenue))/charge:null;
+      return result;
+    });
+    if(!changed)return station;
+    return {...station,records:records.map((r,i)=>{
+      const p=records[i-1];
+      const ratio=(k:string)=>p?.[k]!=null && Number(p[k])!==0 && r[k]!=null?Number(r[k])/Number(p[k])-1:null;
+      return {...r,chargeChange:ratio("charge"),serviceChange:ratio("serviceRevenue")};
+    })};
+  });
+}

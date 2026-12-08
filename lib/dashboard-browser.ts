@@ -138,6 +138,7 @@ export async function dashboardFetch(input: RequestInfo | URL, init?: RequestIni
       const body = JSON.parse(String(init?.body || "{}"));
       init?.signal?.throwIfAborted();
       await writeSharedState(dashboardClient, body, init?.signal);
+      window.dispatchEvent(new Event("dashboard-refresh-requested"));
       return jsonResponse({ ok: true });
     } catch (error) {
       return jsonResponse({ error: `保存失败：${error instanceof Error ? error.message : String(error)}` }, 500);

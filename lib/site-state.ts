@@ -1,3 +1,4 @@
+import { recalculateChangedConfigurations, type EnergyRecord, type MetricConfig } from "./operating-metrics";
 import type { AccessRole } from "@/lib/access-control";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
@@ -97,6 +98,13 @@ export async function writeSharedState(client: AuthenticatedClient, patch: Share
   const cleanPatch = Object.fromEntries(
     Object.entries(patch).filter(([name, value]) => name in draftKeys && value !== undefined),
   ) as SharedDashboardState;
+  if (cleanPatch.configs) {
+    const current = await readSharedState(client, "operator");
+    type Station = {name:string;records:Array<EnergyRecord & Record<string,unknown>>};
+    cleanPatch.stationData = recalculateChangedConfigurations(
+      (cleanPatch.stationData ?? current.stationData) as Station[],
+      current.configs as Record<string,MetricConfig>, cleanPatch.configs as Record<string,MetricConfig>);
+  }
   const rows = Object.entries(cleanPatch).map(([name, value]) => ({
     key: (isAcceptanceDashboard ? acceptanceKeys : draftKeys)[name as keyof typeof draftKeys], value, updated_at: new Date().toISOString(),
   }));
