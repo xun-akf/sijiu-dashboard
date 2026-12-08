@@ -992,7 +992,11 @@ export default function Home() {
           <div className="actions">
             <button
               className="ghost refresh-button"
-              onClick={() => window.dispatchEvent(new Event("dashboard-refresh-requested"))}
+              onClick={() => {
+                const editing = Boolean(document.querySelector(".config-actions .save-button:not([disabled])"));
+                if (editing && !window.confirm("当前可能有未保存的修改，刷新将重新读取已保存数据。确认刷新？")) return;
+                window.location.reload();
+              }}
               disabled={refreshing}
               title="刷新数据"
             >
