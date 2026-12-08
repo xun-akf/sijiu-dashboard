@@ -756,6 +756,8 @@ export default function Home() {
     let live = true;
     (async () => {
       try {
+        const stateRequest = dashboardFetch("/api/dashboard-state", { cache: "no-store" });
+        void stateRequest.catch(() => undefined);
         const session = await dashboardFetch("/api/access", { cache: "no-store" });
         const access = (await session.json()) as { role: "viewer" | "operator" | "partner" | null };
         if (!access.role) {
@@ -766,7 +768,7 @@ export default function Home() {
           setAccessRole(access.role);
           setAdmin(access.role === "operator");
         }
-        const stateResponse = await dashboardFetch("/api/dashboard-state", { cache: "no-store" });
+        const stateResponse = await stateRequest;
         if (!stateResponse.ok) throw new Error("共享数据读取失败");
         const shared = await stateResponse.json() as { stationData?: S[]; configs?: Record<string, StationConfig>; meta?: AdminMeta } & PartnerBrand;
         if (!shared.stationData?.length || !shared.configs) throw new Error("共享数据不完整");

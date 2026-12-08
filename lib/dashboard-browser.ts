@@ -49,10 +49,27 @@ export async function signInDashboard(account: string, password: string) {
   return role;
 }
 
-async function identity() {
-  const { data, error } = await dashboardClient.auth.getUser();
-  if (error || !data.user) return { role: null as AccessRole | null, operator: null as string | null };
-  return { role: roleOf(data.user), operator: typeof data.user.app_metadata.operator_slug === "string" ? data.user.app_metadata.operator_slug : null };
+type Identity = { role: AccessRole | null; operator: string | null };
+let pendingIdentity: Promise<Identity> | undefined;
+async function identity(): Promise<Identity> {
+  if (pendingIdentity) return pendingIdentity;
+  const request = (async () => {
+    const { data, error } = await dashboardClient.auth.getUser();
+    if (error || !data.user) return { role: null, operator: null };
+    return { role: roleOf(data.user), operator: typeof data.user.app_metadata.operator_slug === "string" ? data.user.app_metadata.operator_slug : null };
+  })();
+  pendingIdentity = request;
+  try { return await request; }
+  finally { if (pendingIdentity === request) pendingIdentity = undefined; }
+}
+
+async function withReadDeadline<T>(request: Promise<T>): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([request, new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new Error("读取超时，请重试")), 20000);
+    })]);
+  } finally { clearTimeout(timer); }
 }
 
 const jsonResponse = (body: unknown, status = 200) => new Response(JSON.stringify(body), {
@@ -76,7 +93,7 @@ function readStateOnce(role: AccessRole) {
 export async function dashboardFetch(input: RequestInfo | URL, init?: RequestInit) {
   const url = typeof input === "string" ? input : input instanceof URL ? input.pathname : input.url;
   const method = (init?.method || "GET").toUpperCase();
-  const auth = await identity();
+  const auth = await withReadDeadline(identity());
 
   if (url.includes("/api/access/logout")) {
     await dashboardClient.auth.signOut();
@@ -112,7 +129,7 @@ export async function dashboardFetch(input: RequestInfo | URL, init?: RequestIni
 
   if (!url.includes("/api/dashboard-state")) return fetch(input, init);
   if (method === "GET") {
-    try { return jsonResponse(await readStateOnce(auth.role)); }
+    try { return jsonResponse(await withReadDeadline(readStateOnce(auth.role))); }
     catch { return jsonResponse({ error: "共享数据暂时不可用" }, 503); }
   }
   if (auth.role !== "operator") return jsonResponse({ error: "仅主管理员可保存或发布" }, 403);
