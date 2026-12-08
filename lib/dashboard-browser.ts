@@ -53,11 +53,11 @@ type Identity = { role: AccessRole | null; operator: string | null };
 let pendingIdentity: Promise<Identity> | undefined;
 async function identity(): Promise<Identity> {
   if (pendingIdentity) return pendingIdentity;
-  const request = (async () => {
+  const request = withReadDeadline((async () => {
     const { data, error } = await dashboardClient.auth.getUser();
     if (error || !data.user) return { role: null, operator: null };
     return { role: roleOf(data.user), operator: typeof data.user.app_metadata.operator_slug === "string" ? data.user.app_metadata.operator_slug : null };
-  })();
+  })());
   pendingIdentity = request;
   try { return await request; }
   finally { if (pendingIdentity === request) pendingIdentity = undefined; }
@@ -82,7 +82,7 @@ const pendingStateReads = new Map<AccessRole, Promise<Awaited<ReturnType<typeof 
 function readStateOnce(role: AccessRole) {
   const pending = pendingStateReads.get(role);
   if (pending) return pending;
-  const request = readSharedState(dashboardClient, role);
+  const request = withReadDeadline(readSharedState(dashboardClient, role));
   pendingStateReads.set(role, request);
   void request.finally(() => {
     if (pendingStateReads.get(role) === request) pendingStateReads.delete(role);

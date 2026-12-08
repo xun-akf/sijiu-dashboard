@@ -732,6 +732,8 @@ export default function Home() {
     [showPublishIssues, setShowPublishIssues] = useState(false),
     [loading, setLoading] = useState(true),
     [loadError, setLoadError] = useState(false),
+    [refreshing, setRefreshing] = useState(false),
+    [refreshMessage, setRefreshMessage] = useState(""),
     [realtimeStatus, setRealtimeStatus] = useState<"connecting" | "connected" | "disconnected">("connecting");
   const lastLoadedData = useRef<string | null>(null);
   const lastLoadedSharedConfigs = useRef<string | null>(null);
@@ -795,12 +797,17 @@ export default function Home() {
   useEffect(() => {
     if (!accessRole) return;
     let refreshTimer: ReturnType<typeof setTimeout> | null = null;
-    const refreshSharedData = () => {
+    let refreshInFlight = false;
+    const refreshSharedData = (event?: Event) => {
+      if (refreshInFlight) return;
+      const manual = event?.type === "dashboard-refresh-requested";
+      if (manual) { setRefreshing(true); setRefreshMessage("正在刷新…"); }
       if (refreshTimer) clearTimeout(refreshTimer);
       refreshTimer = setTimeout(async () => {
+        refreshInFlight = true;
         try {
           const response = await dashboardFetch("/api/dashboard-state", { cache: "no-store" });
-          if (!response.ok) return;
+          if (!response.ok) throw new Error("数据读取失败，请重试");
           const shared = (await response.json()) as { stationData?: S[]; configs?: Record<string, StationConfig>; meta?: AdminMeta } & PartnerBrand;
           let changed = false;
           if (shared.stationData?.length) {
@@ -821,9 +828,14 @@ export default function Home() {
           }
           if (shared.meta) setAdminMeta((current) => JSON.stringify(current) === JSON.stringify(shared.meta) ? current : shared.meta!);
           if (shared.reportName) setPartnerBrand((current) => current.reportName === shared.reportName && current.operator === shared.operator && current.operatorName === shared.operatorName ? current : { operator: shared.operator, operatorName: shared.operatorName, reportName: shared.reportName });
+          if (manual) setRefreshMessage(changed ? "已更新到最新数据" : "已是最新数据");
           if (changed && shared.configs) window.dispatchEvent(new CustomEvent("dashboard-remote-configs", { detail: shared.configs }));
         } catch (error) {
           console.warn("实时数据刷新失败", error);
+          if (manual) setRefreshMessage(error instanceof Error ? error.message : "刷新失败，请重试");
+        } finally {
+          refreshInFlight = false;
+          setRefreshing(false);
         }
       }, 180);
     };
@@ -981,11 +993,13 @@ export default function Home() {
             <button
               className="ghost refresh-button"
               onClick={() => window.dispatchEvent(new Event("dashboard-refresh-requested"))}
+              disabled={refreshing}
               title="刷新数据"
             >
               <RefreshCw />
-              <span>刷新</span>
+              <span>{refreshing ? "刷新中…" : "刷新"}</span>
             </button>
+            {refreshMessage && <span role="status" aria-live="polite">{refreshMessage}</span>}
             <button className="primary" onClick={() => setExporting(true)}>
               <Download />
               导出周报
