@@ -76,6 +76,8 @@ export function invalidateModeDataCache() { modeCache.clear(); }
 export function loadModeData(start: string, end: string): Promise<LoadedModeData> {
   if (typeof window !== "undefined" && !cacheListenerAdded) {
     window.addEventListener("dashboard-state-changed", invalidateModeDataCache);
+    window.addEventListener("dashboard-remote-configs", invalidateModeDataCache);
+    window.addEventListener("dashboard-refresh-requested", invalidateModeDataCache);
     dashboardClient.auth.onAuthStateChange((event) => {
       if (event === "SIGNED_IN" || event === "SIGNED_OUT") invalidateModeDataCache();
     });

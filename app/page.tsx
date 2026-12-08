@@ -276,6 +276,7 @@ function useConfigs() {
     initialSharedConfigs ? (isOperator ? withCompetitorWorkbook(initialSharedConfigs) : initialSharedConfigs) : {});
   const [loaded, setLoaded] = useState(Boolean(initialSharedConfigs));
   const lastLoadedConfig = useRef<string | null>(null);
+  const savedConfig = useRef(cfg);
   const operatorDraft = useRef(isOperator);
   useEffect(() => {
     let live = true;
@@ -294,6 +295,7 @@ function useConfigs() {
           const serialized = JSON.stringify(configs);
           if (serialized !== lastLoadedConfig.current) {
             lastLoadedConfig.current = serialized;
+            savedConfig.current = configs;
             setCfg(configs);
           }
         }
@@ -303,15 +305,17 @@ function useConfigs() {
         console.warn("暂时使用内置配置", error);
         if (live && !initialSharedConfigs) setLoaded(false);
       });
-    void refresh();
+    if (!initialSharedConfigs) void refresh();
     const handleRealtimeChange = () => void refresh();
     const handleRemoteState = (event: Event) => {
       const configs = (event as CustomEvent<Record<string, StationConfig>>).detail;
       if (!configs) return;
+      initialSharedConfigs = configs;
       const next = operatorDraft.current ? withCompetitorWorkbook(configs) : configs;
       const serialized = JSON.stringify(next);
       if (serialized !== lastLoadedConfig.current) {
         lastLoadedConfig.current = serialized;
+        savedConfig.current = next;
         setCfg(next);
       }
       setLoaded(true);
@@ -332,10 +336,12 @@ function useConfigs() {
   const save = async (nextCfg: Record<string, StationConfig> = cfg, stationData?: S[]) => {
     if (!loaded) throw new Error("价格成本配置仍在加载，请稍后再保存，避免覆盖现有配置");
     await saveDashboardPatch({ configs: nextCfg, ...(stationData ? { stationData } : {}) });
+    savedConfig.current = nextCfg;
     setCfg(nextCfg);
     return true;
   };
-  return { cfg, update, save, loaded };
+  const reset = () => setCfg(savedConfig.current);
+  return { cfg, update, save, loaded, reset };
 }
 async function saveDashboardPatch(patch: { stationData?: S[]; configs?: Record<string, StationConfig> }) {
   const controller = new AbortController();
@@ -798,8 +804,9 @@ export default function Home() {
     if (!accessRole) return;
     let refreshTimer: ReturnType<typeof setTimeout> | null = null;
     let refreshInFlight = false;
+    let queuedRefresh = false;
     const refreshSharedData = (event?: Event) => {
-      if (refreshInFlight) return;
+      if (refreshInFlight) { queuedRefresh = true; return; }
       const manual = event?.type === "dashboard-refresh-requested";
       if (manual) { setRefreshing(true); setRefreshMessage("正在刷新…"); }
       if (refreshTimer) clearTimeout(refreshTimer);
@@ -836,6 +843,7 @@ export default function Home() {
         } finally {
           refreshInFlight = false;
           setRefreshing(false);
+          if (queuedRefresh) { queuedRefresh = false; refreshSharedData(new Event("dashboard-refresh-requested")); }
         }
       }, 180);
     };
@@ -1308,7 +1316,7 @@ function WeeklySummary({
     .filter((item): item is { station: S; record: R } => Boolean(item.record && num(item.record.chargeChange) > 0))
     .sort((a, b) => num(b.record.chargeChange) - num(a.record.chargeChange))
     .slice(0, 2);
-  const summaryText = generatedAnalysis || `全场充电量${pct(totalsData.cc)}，服务费收入${pct(totalsData.rc)}，经营利润${pct(totalsData.pc)}。${positive.length ? `增长较快：${positive.map((x) => x.station.name.replace("充电站", "")).join("、")}；` : ""}${attention.length ? `重点关注：${attention.map((x) => x.station.name.replace("充电站", "")).join("、")}。` : "暂无明显下降站点。"}`;
+  const summaryText = generatedAnalysis || `全场充电量${pct(totalsData.cc)}，服务费收入${pct(totalsData.rc)}，毛利${pct(totalsData.pc)}。${positive.length ? `增长较快：${positive.map((x) => x.station.name.replace("充电站", "")).join("、")}；` : ""}${attention.length ? `重点关注：${attention.map((x) => x.station.name.replace("充电站", "")).join("、")}。` : "暂无明显下降站点。"}`;
   return (
     <section
       className={`weekly-summary ${status === "需关注" ? "warning" : ""}`}
@@ -1331,7 +1339,7 @@ function WeeklySummary({
           </b>
         </span>
         <span>
-          经营利润{" "}
+          毛利{" "}
           <b className={num(totalsData.pc) >= 0 ? "up" : "down"}>
             {pct(totalsData.pc)}
           </b>
@@ -1705,7 +1713,7 @@ function StationAnalysis({
   setSn: (v: string) => void;
   onRecordSave: (station: string, week: string, patch: Partial<R>, deferSave?: boolean) => Promise<S[]>;
 }) {
-  const { cfg, update, save } = useConfigs(),
+  const { cfg, update, save, reset } = useConfigs(),
     isAll = sn === "全部场站",
     selected = stations.find((s) => s.name === sn) || stations[0],
     chosen = useMemo(() => {
@@ -1908,8 +1916,7 @@ function StationAnalysis({
         {!isAll && <div className="config-actions">
           {editing && (
             <button className="ghost" onClick={() => {
-              if (originalCompetitors != null) update(selected.name, "competitorsJson", originalCompetitors);
-              if (originalCompetitorHistory != null) update(selected.name, "competitorsByWeekJson", originalCompetitorHistory);
+              reset();
               setEditing(false);
               setOriginalCompetitors(null);
               setOriginalCompetitorHistory(null);
@@ -1953,13 +1960,13 @@ function StationAnalysis({
             <span className="kpi-icon">
               <Gauge />
             </span>
-            <span>当周经营利润</span>
+            <span>当周毛利</span>
           </div>
           <div className="kpi-body">
             <strong>{money(num(r?.profit))}</strong>
           </div>
           <div className="kpi-foot">
-            <small>重点指标 · 经营利润口径</small>
+            <small>重点指标 · 毛利口径</small>
           </div>
         </article>
       </div>
@@ -1988,11 +1995,11 @@ function StationAnalysis({
             valueFormatter={(value) => `${Math.round(value).toLocaleString("zh-CN")} kWh`}
           />
         </Panel>
-        <Panel title={isAll ? "全站经营利润趋势" : "单站经营利润趋势"} sub="服务费利润与电费利润汇总">
+        <Panel title={isAll ? "全站毛利趋势" : "单站毛利趋势"} sub="服务费利润与电费利润汇总">
           <FilteredInteractiveChart
             lines={[
               {
-                name: "经营利润",
+                name: "毛利",
                 color: "#ffb454",
                 data: chosen.records.map((x) => ({
                   week: x.week,
@@ -2124,7 +2131,7 @@ function Business({ wi, sn, onStationSelect }: { wi: number; sn: string; onStati
   const renderStationDiagnosis = (item: (typeof rows)[number]) => (
     <div key={item.station.name} className={num(item.record.chargeChange) < 0 ? "negative" : "positive"}>
       <header><b>{item.station.name}</b><span>{pct(item.record.chargeChange)}</span></header>
-      <p>充电量 {qty(num(item.record.charge))} kWh · 经营利润 {item.record.profit == null ? "待核算" : money(item.record.profit)}</p>
+      <p>充电量 {qty(num(item.record.charge))} kWh · 毛利 {item.record.profit == null ? "待核算" : money(item.record.profit)}</p>
       {renderAnalysisBlock(item)}
     </div>
   );
@@ -2150,7 +2157,7 @@ function Business({ wi, sn, onStationSelect }: { wi: number; sn: string; onStati
         </div>}
       </div>
       {analysisView === "contribution" && <div className="business-ranking-grid">
-        <Panel title="经营利润排名" sub="金额为毛利，箭头为充电量环比；下滑查看其余场站" extra="business-rank-panel"><BarList rows={rows} scrollable onStationSelect={onStationSelect} /></Panel>
+        <Panel title="毛利排名" sub="金额为毛利，箭头为充电量环比；下滑查看其余场站" extra="business-rank-panel"><BarList rows={rows} scrollable onStationSelect={onStationSelect} /></Panel>
         <Panel title="充电量环比变化最大的5站" sub="本周对比上周，按环比变化幅度排序" extra="business-rank-panel">
           <div className="business-change-list">{changes.length ? changes.map((x) => <button type="button" onClick={()=>onStationSelect(x.station.name)} aria-label={`查看${x.station.name}场站分析`} key={x.station.name}>
             <b>{x.station.name}</b><strong className={x.rate >= 0 ? "up" : "down"}>{x.rate >= 0 ? "↑" : "↓"} {Math.abs(x.rate * 100).toFixed(1)}%</strong><small>{x.delta >= 0 ? "+" : ""}{qty(x.delta)} kWh</small>
@@ -2804,7 +2811,7 @@ function generateStationAnalysis(station: S, week: string, cfg: StationConfig) {
     action = competitors.length
       ? `${averagePriceDiff == null ? "竞站分时价格待补充" : `本站有效时段均价较周边${averagePriceDiff >= 0 ? "高" : "低"}${Math.abs(averagePriceDiff).toFixed(3)}元/度`}${nearest ? `，最近竞站为${nearest.name}` : "，距离待补充"}；建议优先核查下降时段的客流与设备状态。`
       : "竞站价格暂未完整核验，先核查客流、设备在线情况与分时结构，不对原因作主观判断。";
-  return `${metricChangeText("充电量", current.charge, previous?.charge ?? null)}，${metricChangeText("服务费收入", current.serviceRevenue, previous?.serviceRevenue ?? null)}，${current.profit == null ? "经营利润待核算" : `经营利润${money(current.profit)}`}；${cause}。${context ? `场景核验：${context}。` : ""}${action}`;
+  return `${metricChangeText("充电量", current.charge, previous?.charge ?? null)}，${metricChangeText("服务费收入", current.serviceRevenue, previous?.serviceRevenue ?? null)}，${current.profit == null ? "毛利待核算" : `毛利${money(current.profit)}`}；${cause}。${context ? `场景核验：${context}。` : ""}${action}`;
 }
 // Manual text is stored by station AND week in the published/draft configs JSON.
 // The legacy `analysis` field remains a generated/latest-week compatibility value.
@@ -2884,7 +2891,7 @@ function generateWeeklyAnalyses(source: S[], week: string, configs: Record<strin
   next.__summary__ = {
     ...emptyConfig,
     ...configs.__summary__,
-    analysis: `${metricChangeText("全场充电量", totalCurrent, totalPrevious)}，${moneyCoverage < source.length ? `服务费收入可核算小计${money(serviceCurrent)}、经营利润可核算小计${money(profitCurrent)}，覆盖${moneyCoverage}/${source.length}站` : `${metricChangeText("服务费收入", serviceCurrent, servicePrevious)}，${comparableProfit.change == null ? "经营利润暂无可比上期" : `经营利润${comparableProfit.change >= 0 ? "增长" : "下降"}${Math.abs(comparableProfit.change * 100).toFixed(1)}%`}`}。${growth.length ? `主要增长贡献：${growth.map((item) => `${item.name}+${qty(item.contribution)}kWh`).join("、")}；` : "本周暂无明显增长贡献站；"}${attention.length ? `主要拖累：${attention.map((item) => `${item.name}${qty(item.contribution)}kWh`).join("、")}。` : "暂无明显拖累站。"}${continuous.length ? `连续下降需关注：${continuous.map((item) => item.name).join("、")}；` : ""}${pressure.length ? `价格压力站：${pressure.join("、")}。` : "竞站价格不足以证明明显价格压力，建议继续核验。"}`,
+    analysis: `${metricChangeText("全场充电量", totalCurrent, totalPrevious)}，${moneyCoverage < source.length ? `服务费收入可核算小计${money(serviceCurrent)}、毛利可核算小计${money(profitCurrent)}，覆盖${moneyCoverage}/${source.length}站` : `${metricChangeText("服务费收入", serviceCurrent, servicePrevious)}，${comparableProfit.change == null ? "毛利暂无可比上期" : `毛利${comparableProfit.change >= 0 ? "增长" : "下降"}${Math.abs(comparableProfit.change * 100).toFixed(1)}%`}`}。${growth.length ? `主要增长贡献：${growth.map((item) => `${item.name}+${qty(item.contribution)}kWh`).join("、")}；` : "本周暂无明显增长贡献站；"}${attention.length ? `主要拖累：${attention.map((item) => `${item.name}${qty(item.contribution)}kWh`).join("、")}。` : "暂无明显拖累站。"}${continuous.length ? `连续下降需关注：${continuous.map((item) => item.name).join("、")}；` : ""}${pressure.length ? `价格压力站：${pressure.join("、")}。` : "竞站价格不足以证明明显价格压力，建议继续核验。"}`,
   };
   return next;
 }
@@ -3025,7 +3032,7 @@ function Config({
     [openPanels, setOpenPanels] = useState<Record<string, boolean>>({}),
     [dataDraft, setDataDraft] = useState<Partial<R>>({}),
     [analysisPreview, setAnalysisPreview] = useState<Record<string, StationConfig> | null>(null),
-    { cfg, update, save } = useConfigs(),
+    { cfg, update, save, reset } = useConfigs(),
     monthly = { ...emptyConfig, ...cfg.__monthly__ },
     stationOptions = stations.filter((station) => station.name.includes(stationQuery.trim())),
     list = stations.filter((s) => s.name.includes(search)),
@@ -3326,7 +3333,7 @@ function Config({
     editableRecord = editableStation?.records.find((item) => item.week === dataWeek),
     editFields: [keyof R, string][] = [
       ["peak", "尖段电量"], ["high", "峰段电量"], ["flat", "平段电量"],
-      ["valley", "谷段电量"], ["serviceRevenue", "服务费收入"], ["profit", "经营利润"],
+      ["valley", "谷段电量"], ["serviceRevenue", "服务费收入"], ["profit", "毛利"],
     ],
     openRecordEditor = () => setDataDraft(editableRecord ? Object.fromEntries(
       Object.entries(editableRecord).map(([key, value]) => [key, typeof value === "number" ? round3(value) : value]),
@@ -3598,7 +3605,7 @@ function Config({
             className="ghost edit-toggle"
             disabled={savingConfig}
             onClick={() => {
-              if (editing) setOpenPanels({});
+              if (editing) { reset(); setOpenPanels({}); }
               setEditing((v) => !v);
             }}
           >
@@ -3723,7 +3730,7 @@ function Config({
         </div>
         {!openPanels.record ? (
           <div className="compact-config-summary">
-            {editableRecord ? <><span>充电量 <b>{qty(num(editableRecord.charge))} kWh</b></span><span>服务费 <b>{money(num(editableRecord.serviceRevenue))}</b></span><span>经营利润 <b>{money(num(editableRecord.profit))}</b></span></> : <span>该场站本周暂无数据</span>}
+            {editableRecord ? <><span>充电量 <b>{qty(num(editableRecord.charge))} kWh</b></span><span>服务费 <b>{money(num(editableRecord.serviceRevenue))}</b></span><span>毛利 <b>{money(num(editableRecord.profit))}</b></span></> : <span>该场站本周暂无数据</span>}
           </div>
         ) : Object.keys(dataDraft).length ? (
           <>
@@ -3743,7 +3750,7 @@ function Config({
               <span>充电量 <b>{qty(num(editableRecord.charge))} kWh</b></span>
               <span>尖/峰/平/谷 <b>{[editableRecord.peak, editableRecord.high, editableRecord.flat, editableRecord.valley].map((value) => qty(num(value))).join(" / ")}</b></span>
               <span>服务费收入 <b>{money(num(editableRecord.serviceRevenue))}</b></span>
-              <span>经营利润 <b>{money(num(editableRecord.profit))}</b></span>
+              <span>毛利 <b>{money(num(editableRecord.profit))}</b></span>
               <button onClick={openRecordEditor}>修改本周数据</button>
             </> : <span>该场站本周暂无数据</span>}
           </div>
@@ -3999,7 +4006,7 @@ function Config({
           <div>
             <h3>每周、每站对外价格</h3>
             <p>
-              经营结算电费和服务费按场站、周次保存，仅用于新导入数据核算。市场外显活动价独立维护，仅用于竞站对比。
+              经营结算电费和服务费按场站、周次保存，修改后同步重算生效周及后续周。市场外显活动价独立维护，仅用于竞站对比。
             </p>
             {(!electricityPrices[priceWeek]||!servicePrices[priceWeek])&&<small>本周未单独配置的价格显示最近已生效周次；编辑后才保存为本周价格。</small>}
           </div>
@@ -4219,7 +4226,7 @@ function MixComparison({
   );
 }
 function GunCard({ station }: { station: string }) {
-  const { cfg, update, save } = useConfigs(),
+  const { cfg, update, save, reset } = useConfigs(),
     c = { ...emptyConfig, ...cfg[station] },
     canEdit = useContext(OperatorContext);
   return (
@@ -4422,7 +4429,7 @@ function StationHistoryTable({
       { section: "总计" },
       { label: "每度服务费", value: (record) => num(record.servicePerKwh), format: "decimal" },
       { label: "每度电费利润", value: (record) => num(record.electricityProfitPerKwh), format: "decimal" },
-      { label: "经营利润", value: (record) => record.profit, format: "money", editKey: "profit" },
+      { label: "毛利", value: (record) => record.profit, format: "money", editKey: "profit" },
     ],
     visibleRows = fullHistory ? rows : rows.filter((_, index) => index >= 1 && index <= 5);
   return (
@@ -4487,7 +4494,9 @@ function ExportDialog({
             "平",
             "谷",
             "服务费收入",
-            "经营利润",
+            "总收入",
+            "售电收入",
+            "毛利",
           ],
           ...onStations
             .filter((s) => selected.includes(s.name))
@@ -4501,6 +4510,8 @@ function ExportDialog({
                 r.flat,
                 r.valley,
                 r.serviceRevenue,
+                r.electricityRevenue != null && r.serviceRevenue != null ? r.electricityRevenue + r.serviceRevenue : null,
+                r.electricityRevenue,
                 r.profit,
               ]),
             ),
@@ -4532,7 +4543,7 @@ function ExportDialog({
           ))}
         </div>
         <div className="export-buttons">
-          <button onClick={download}>导出 Excel</button>
+          <button onClick={download}>导出 CSV（Excel 可打开）</button>
           <button onClick={() => window.print()}>导出 PDF / 打印</button>
           <button className="ghost" onClick={onClose}>
             取消
@@ -5005,7 +5016,7 @@ function StationTable({
                   <TableHead className="num">每度电费利润</TableHead>
                 </>
               )}
-              <TableHead className="num">经营利润</TableHead>
+              <TableHead className="num">毛利</TableHead>
               <TableHead className="num">环比</TableHead>
             </TableRow>
           </TableHeader>

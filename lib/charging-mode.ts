@@ -1,3 +1,4 @@
+import { resolveMonthlyGridFee } from "./operating-metrics";
 export type ChargingMode = "fast" | "slow";
 export type Tou = "peak" | "high" | "flat" | "valley";
 export type ModeEnergyFact = {
@@ -158,7 +159,7 @@ export function classifyDayOperatingMetrics(
   const perTou=costType==="一口价"
     ? ownCosts[yearMonth]?.["一口价"] ?? Object.fromEntries(touKeys.map((key)=>[key,stationConfig.unifiedPrice]))
     : monthlyCostCandidates(ownCosts,sharedCosts,date.getUTCFullYear(),Number(month),costType,stationConfig,fact.stationName).find((price)=>price!=null);
-  const gridFee=costType==="售电价" ? Number(ownFees[yearMonth] ?? sharedFees[yearMonth] ?? ownFees[month] ?? sharedFees[month] ?? 0) : 0;
+  const gridFee=costType==="售电价" ? resolveMonthlyGridFee(stationConfig, monthlyConfig, date.getUTCFullYear(), Number(month)) : 0;
   if (!Number.isFinite(gridFee)) return {electricityRevenue,serviceRevenue,profit:null};
   let profit=0;
   for (let index=0;index<touKeys.length;index++){

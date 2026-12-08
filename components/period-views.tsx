@@ -92,6 +92,11 @@ export default function PeriodViews({view,week,station,selectedMode,periodType,r
     while(result.length<6) result.unshift(previousRange(result[0].start,periodType));
     return result;
   },[current,periodType]);
+  useEffect(()=>{
+    const sync=(event:Event)=>{const configs=(event as CustomEvent<Awaited<ReturnType<typeof loadModeData>>["configs"]>).detail;if(configs)setData(current=>current?{...current,configs}:current);};
+    window.addEventListener("dashboard-remote-configs",sync);
+    return ()=>window.removeEventListener("dashboard-remote-configs",sync);
+  },[]);
   const [data,setData]=useState<Data|null>(null);
   const [error,setError]=useState("");
   const [sort,setSort]=useState<"charge"|"profit"|"name">("charge");
@@ -114,7 +119,7 @@ export default function PeriodViews({view,week,station,selectedMode,periodType,r
   const completeness=periodType==="month" && lastDaily && lastDaily<current.end
     ? ` · 真实数据截至${lastDaily}（非整月）`
     : periodType==="month" && monthOnly && !lastDaily?" · 来源：整月汇总":periodType==="month"&&!lastDaily?" · 日期覆盖待核实":"";
-  const missing=rows.filter(row=>selectedMode==="all"||row.charge!=null).map(row=>({name:row.name,fields:[row.charge==null?"电量":null,row.service==null?"服务费收入（分时或价格）":null,row.profit==null?"经营毛利（售电价或成本）":null].filter(Boolean)})).filter(row=>row.fields.length);
+  const missing=rows.filter(row=>selectedMode==="all"||row.charge!=null).map(row=>({name:row.name,fields:[row.charge==null?"电量":null,row.service==null?"服务费收入（分时或价格）":null,row.profit==null?"毛利（售电价或成本）":null].filter(Boolean)})).filter(row=>row.fields.length);
   const change=!(periodType==="month" && (!monthOnly || lastDaily) && (!lastDaily || lastDaily<current.end))&&totalCharge!=null && previousCharge!=null && previousCharge>0?(totalCharge/previousCharge-1)*100:null;
   const sorted=[...rows].sort((a,b)=>sort==="name"?a.name.localeCompare(b.name,"zh-CN"):Number(b[sort]??-Infinity)-Number(a[sort]??-Infinity));
   const title={overview:"运营总览",station:"场站分析",business:"经营分析",trend:"趋势洞察"}[view];
@@ -126,8 +131,9 @@ export default function PeriodViews({view,week,station,selectedMode,periodType,r
     {error?<p className="empty-note">{error}</p>:!data?<p className="empty-note">正在读取统计数据…</p>:<>
       <div className="mode-kpis">
         <div><span>{selectedMode==="all"?"总充电量":"实际分类电量"}</span><strong>{metricLabel("charge"," kWh")}</strong><small>有记录 {rows.filter((r)=>r.charge!=null).length} / {rows.length} 站</small></div>
+        <div><span>总收入</span><strong>{metric(rows,"electricity")!=null && metric(rows,"service")!=null?label(Number(metric(rows,"electricity"))+Number(metric(rows,"service"))," 元"):"金额待核算"}</strong><small>电费＋服务费</small></div>
         <div><span>服务费收入{rows.some((r)=>r.service==null)?"（可核算小计）":""}</span><strong>{metricLabel("service"," 元")}</strong><small>可计算 {rows.filter((r)=>r.service!=null).length} / {rows.length} 站</small></div>
-        <div><span>经营毛利{rows.some((r)=>r.profit==null)?"（可核算小计）":""}</span><strong>{metricLabel("profit"," 元")}</strong><small>可计算 {rows.filter((r)=>r.profit!=null).length} / {rows.length} 站</small></div>
+        <div><span>毛利{rows.some((r)=>r.profit==null)?"（可核算小计）":""}</span><strong>{metricLabel("profit"," 元")}</strong><small>可计算 {rows.filter((r)=>r.profit!=null).length} / {rows.length} 站</small></div>
         <div><span>{periodType==="month"?"自然月环比":"周环比"}</span><strong>{change==null?(periodType==="month"&&lastDaily&&lastDaily<current.end?"本月未完结，暂不环比":"待两期完整数据"):`${change>=0?"+":""}${change.toFixed(1)}%`}</strong></div>
       </div>
       {missing.length>0&&<details className="mode-panel period-missing"><summary>{missing.length}站存在缺失字段 · 展开查看</summary><div>{missing.map(row=><p key={row.name}><b>{row.name}</b>：{row.fields.join("、")}</p>)}</div></details>}

@@ -23,6 +23,11 @@ const acknowledgedWeek2TouDifferences:Record<string,{charge:number;difference:nu
 };
 
 export default function ChargingModePage({week,station,selectedMode,periodType,reportingNames,stationTotals,stationRecords,previousStationRecords}:Props) {
+  useEffect(()=>{
+    const sync=(event:Event)=>{const configs=(event as CustomEvent<Awaited<ReturnType<typeof loadModeData>>["configs"]>).detail;if(configs)setData(current=>current?{...current,configs}:current);};
+    window.addEventListener("dashboard-remote-configs",sync);
+    return ()=>window.removeEventListener("dashboard-remote-configs",sync);
+  },[]);
   const [data,setData]=useState<Awaited<ReturnType<typeof loadModeData>>>({profiles:[],facts:[],calendar:[],tariffs:[],configs:{},fastUnallocated:undefined});
   const [loading,setLoading]=useState(true),[error,setError]=useState("");
   const [sort,setSort]=useState<"station"|"charge"|"profit"|"utilization">("charge");
@@ -189,8 +194,9 @@ export default function ChargingModePage({week,station,selectedMode,periodType,r
     {loading?<p className="empty-note">正在读取分类数据…</p>:error?<p className="empty-note">{error}</p>:<>
       <div className="mode-primary-kpis">
         <div><span>充电量 <Info size={12}/></span><strong>{fmt(scopedCharge," kWh")}</strong><small>{changeText(chargeChange)}</small></div>
+        <div><span>总收入 <Info size={12}/></span><strong>{fmt(revenue," 元")}</strong><small>电费＋服务费</small></div>
         <div><span>服务费收入 <Info size={12}/></span><strong>{fmt(serviceRevenue," 元")}</strong><small>{changeText(serviceChange)} · 可核算 {serviceCoverage.available}/{serviceCoverage.total}站</small></div>
-        <div className="highlight"><span>经营毛利 <Info size={12}/></span><strong>{fmt(profit," 元")}</strong><small>毛利率 {margin==null?"待核算":`${margin.toFixed(1)}%`} · 可核算 {profitCoverage.available}/{profitCoverage.total}站</small></div>
+        <div className="highlight"><span>毛利 <Info size={12}/></span><strong>{fmt(profit," 元")}</strong><small>毛利率 {margin==null?"待核算":`${margin.toFixed(1)}%`} · 可核算 {profitCoverage.available}/{profitCoverage.total}站</small></div>
         <div><span>单枪日均</span><strong>{incompleteMonth?"待完整月数据":fmt(daily," kWh")}</strong><small>枪利用率 {utilization==null?"待完整运营数据":`${utilization.toFixed(1)}%`} · {qualified.length}组完整运营设备</small></div>
         <div><span>枪数</span><strong>{scopedGuns}</strong><small>设备功率 {scopedPower.toLocaleString("zh-CN")} kW</small></div>
       </div>
@@ -202,7 +208,7 @@ export default function ChargingModePage({week,station,selectedMode,periodType,r
         return <div className={`mode-compare-row ${mode}`} key={mode}><div><b>{modeName(mode)}</b><span>{mode==="fast"?totals.fastGuns:totals.slowGuns}枪 · {mode==="fast"?totals.fastPower:totals.slowPower} kW</span></div><strong>{fmt(available?charge:null," kWh")}</strong><div className="mode-share"><i style={{width:`${ratio||0}%`}}/></div><em>{ratio==null?"待导入":`${ratio.toFixed(1)}%`}</em><small>服务费 {fmt(service.value," 元")}（{service.available}/{service.total}站） · 毛利 {fmt(profit.value," 元")}（{profit.available}/{profit.total}站）</small></div>;
       })}</div></section>}
       <details className="mode-detail-panel data-disclosure"><summary>场站经营明细 <span>展开查看 {visibleRows.length} 站</span></summary><div className="mode-table-head"><p>当前为{selectedMode==="all"?"全部模式":modeName(selectedMode)}口径</p><div className="mode-table-tools"><input value={query} onChange={event=>setQuery(event.target.value)} placeholder="搜索场站"/><label><input type="checkbox" checked={onlyAttention} onChange={event=>setOnlyAttention(event.target.checked)}/>仅看待核</label><select value={sort} onChange={event=>setSort(event.target.value as typeof sort)}><option value="charge">按充电量</option><option value="profit">按毛利</option>{selectedMode!=="all"&&<option value="utilization">按利用率</option>}<option value="station">按站名</option></select></div></div>
-        <div className="mode-table-wrap"><table><thead><tr><th>场站</th>{selectedMode==="all"?<><th>快/慢枪数</th><th>快充电量</th><th>慢充电量</th></>:<><th>{modeName(selectedMode)}枪数</th><th>充电量</th></>}<th>服务费收入</th><th>经营毛利</th><th>{selectedMode==="all"?"状态":"利用率"}</th><th></th></tr></thead><tbody>
+        <div className="mode-table-wrap"><table><thead><tr><th>场站</th>{selectedMode==="all"?<><th>快/慢枪数</th><th>快充电量</th><th>慢充电量</th></>:<><th>{modeName(selectedMode)}枪数</th><th>充电量</th></>}<th>服务费收入</th><th>毛利</th><th>{selectedMode==="all"?"状态":"利用率"}</th><th></th></tr></thead><tbody>
           {visibleRows.map(row=>{
             const keys=modeKeys(selectedMode),detailOpen=expanded===row.profile.station_name;
             return <Fragment key={row.profile.station_name}><tr className={row.attention?"needs-attention":""}><td><b>{row.profile.station_name}</b><small>{row.profile.operator_name} · {row.profile.region}</small></td>{selectedMode==="all"?<><td>快 {row.profile.fast_guns||0} · 慢 {row.profile.slow_guns||0}</td><td>{fmt(row.fast.charge)}</td><td>{fmt(row.slow.charge)}</td></>:<><td>{rowValue(selectedMode,row.profile.fast_guns,row.profile.slow_guns)||0}</td><td>{fmt(row.selectedCharge)}</td></>}<td>{fmt(row.selectedService)}</td><td>{fmt(row.selectedProfit)}</td><td>{selectedMode==="all"?(row.selectedProfit!=null?(row.attention?"经营已核·分类待核":"完整"):"金额待核算"):row.selectedUtilization==null?"待完整日数据":`${row.selectedUtilization.toFixed(1)}%`}</td><td><button aria-expanded={detailOpen} onClick={()=>setExpanded(detailOpen?null:row.profile.station_name)}>详情 <ChevronDown size={13}/></button></td></tr>

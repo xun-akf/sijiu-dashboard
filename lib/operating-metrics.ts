@@ -108,7 +108,7 @@ export function missingMetricConfigs(week: string, config: MetricConfig, monthly
   ];
 }
 
-export function calculateOperatingMetrics(record: EnergyRecord, config: MetricConfig, monthly: MetricConfig): OperatingMetrics {
+export function calculateOperatingMetrics(record: EnergyRecord, config: MetricConfig, monthly: MetricConfig, costPeriod?: { year: number; month: number }): OperatingMetrics {
   const keys: TouKey[] = ["peak", "high", "flat", "valley"];
   if (record.weeklySegments?.length) {
     const segments = record.weeklySegments.map((item) => calculateOperatingMetrics({ ...item, weeklySegments: undefined }, config, monthly));
@@ -127,7 +127,7 @@ export function calculateOperatingMetrics(record: EnergyRecord, config: MetricCo
   const service = normalizeTouPrice(resolveWeeklyPrice(config.servicePricesJson || "", record.week));
   const electricity = normalizeTouPrice(resolveWeeklyPrice(config.electricityPricesJson || "", record.week));
   const settlementTotal = normalizeTouPrice(resolveWeeklyPrice(config.settlementTotalPricesJson || "", record.week));
-  const weekPart = parts(record.week);
+  const weekPart = costPeriod ?? parts(record.week);
   const costType = config.purchaseCostType || config.billingType || "大工业电价";
   const rawCost = costType === "一口价"
     ? resolveFixedCost(config, weekPart.year, weekPart.month)
@@ -169,7 +169,7 @@ export function calculateHistoricalModeDay(record: {date:string;charge:number;pe
   const firstWednesday=1+(3-first.getUTCDay()+7)%7;
   const ordinal=1+Math.floor((wednesday.getUTCDate()-firstWednesday)/7);
   const week=`${wednesday.getUTCFullYear()}年${wednesday.getUTCMonth()+1}月${ordinal}周`;
-  const result=calculateOperatingMetrics({...record,week},config,monthly);
+  const result=calculateOperatingMetrics({...record,week},config,monthly,{year:date.getUTCFullYear(),month:date.getUTCMonth()+1});
   return {electricityRevenue:result.electricityRevenue,serviceRevenue:result.serviceRevenue,profit:result.profit};
 }
 type DashboardStation = { name?: unknown; records?: unknown } & Record<string, unknown>;

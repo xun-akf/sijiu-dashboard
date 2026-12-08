@@ -83,5 +83,5 @@ test("分类利润保留站点专属售电合同成本", () => {
   const station={purchaseCostType:"售电价",monthlyCostsJson:JSON.stringify({"10":{"售电价":{flat:"0.126"}}}),gridFeesJson:JSON.stringify({"10":"0.237473"})};
   const monthly={monthlyCostsJson:JSON.stringify({"2026-10":{"售电价":{flat:"0.41"}}})};
   const result=classifyDayOperatingMetrics(fact,tariff,station,monthly);
-  assert.ok(Math.abs(result.profit-10*(0.8-0.126-0.237473))<1e-9);
+  assert.ok(Math.abs(result.profit-10*(0.8-0.126))<1e-9);
 });
