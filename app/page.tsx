@@ -3624,7 +3624,7 @@ function Config({
           ["weekly", "周报导入"], ["newStation", "新站导入"], ["mode", "充电模式导入"], ["record", "历史数据修改"],
           ["analysis", "本周分析"], ["cost", "月度电费成本"], ["price", "场站对外价格"],
           ["profiles", "场站资料"], ["accounts", "账号权限"],
-        ] as const).map(([section, title]) => <button key={section} type="button" className={configSection === section ? "active" : ""} aria-current={configSection === section ? "page" : undefined} onClick={() => setConfigSection(section)}>{title}</button>)}
+        ] as const).map(([section, title]) => <button key={section} type="button" className={[configSection === section ? "active" : "", section === "cost" || section === "price" ? "pricing-shortcut" : ""].filter(Boolean).join(" ")} aria-current={configSection === section ? "page" : undefined} onClick={() => setConfigSection(section)}>{title}</button>)}
       </nav>
       {configSection === "weekly" && externalPriceImport && <section className="repeat-import-preview" aria-label="对外电价导入预览">
         <div><strong>对外电价导入预览 · {externalPriceImport.filename}</strong><span>仅更新所选周次；之后沿用至下一次导入</span></div>
