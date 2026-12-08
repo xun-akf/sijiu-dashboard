@@ -265,10 +265,11 @@ export function recalculateChangedConfigurations<T extends { name: string; recor
         result.profit=after.profit;
         for(const key of keys){result[key+"ServiceRevenue"]=after.periodService[key];result[key+"Profit"]=after.periodProfit[key];}
       }else{
-        if(before.profit==null || record.profit==null)result.profit=after.profit;
-        else result.profit=Number(record.profit)+after.profit-before.profit;
-        for(const key of keys)result[key+"Profit"]=record[key+"Profit"]!=null && before.periodProfit[key]!=null
-          ? Number(record[key+"Profit"])+Number(after.periodProfit[key])-Number(before.periodProfit[key])
+        const cost = after.serviceRevenue + after.electricityRevenue - after.profit;
+        result.profit = record.serviceRevenue != null && record.electricityRevenue != null
+          ? Number(record.serviceRevenue) + Number(record.electricityRevenue) - cost : after.profit;
+        for(const key of keys)result[key+"Profit"]=record[key+"ServiceRevenue"]!=null
+          ? Number(after.periodProfit[key])+Number(record[key+"ServiceRevenue"])-Number(after.periodService[key])
           : after.periodProfit[key];
       }
       const charge=Number(record.charge||0);
