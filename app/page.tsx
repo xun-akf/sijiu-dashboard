@@ -57,7 +57,7 @@ import { compareCompetitorWeeks, competitorAdvantageChange, knownCompetitorDista
 import { competitorIdentity, mergeCompetitorWeek, parseCompetitorRows, proposeCompetitorMatches, weekFromCompetitorFilename, type ImportDecision } from "@/lib/competitor-import";
 import { buildCompetitorOverview } from "@/lib/competitor-overview";
 import { chartScale, visibleTrendCount } from "@/lib/chart-presentation.mjs";
-import { comparableProfitTotals } from "@/lib/comparable-profit";
+import { comparableProfitTotals, comparableMetricTotals, metricChange } from "@/lib/comparable-profit";
 // Keep overview and trend profit comparisons on the same filtered, common-basis period.
 
 import { dashboardFetch, siteUrl } from "@/lib/dashboard-browser";
@@ -1177,14 +1177,7 @@ function totals(sn: string, wi: number) {
   return {
     charge,
     income: cur.filter(r=>r.electricityRevenue!=null && r.serviceRevenue!=null).reduce((n,r)=>n+Number(r.electricityRevenue)+Number(r.serviceRevenue),0),
-    incomeChange: (() => {
-      const comparable = pairs.filter(({current,previous}) =>
-        current?.electricityRevenue != null && current?.serviceRevenue != null &&
-        previous?.electricityRevenue != null && previous?.serviceRevenue != null);
-      const before = comparable.reduce((sum,p) => sum + Number(p.previous!.electricityRevenue) + Number(p.previous!.serviceRevenue), 0);
-      const current = comparable.reduce((sum,p) => sum + Number(p.current!.electricityRevenue) + Number(p.current!.serviceRevenue), 0);
-      return before ? current / before - 1 : null;
-    })(),
+    incomeChange: comparableMetricTotals(pairs, "income").change,
     incomeCoverage: cur.filter(r=>r.electricityRevenue!=null && r.serviceRevenue!=null).length,
     revenue,
     profit,
@@ -1195,8 +1188,8 @@ function totals(sn: string, wi: number) {
     previousComparableProfit: comparableProfit.previous,
     stationCount:ss.length,
     active: cur.filter((r) => num(r.charge) > 0).length,
-    cc: previousCharge ? charge / previousCharge - 1 : null,
-    rc: previousRevenue ? revenue / previousRevenue - 1 : null,
+    cc: comparableMetricTotals(pairs, "charge").change,
+    rc: comparableMetricTotals(pairs, "serviceRevenue").change,
     pc: comparableProfit.change,
   };
 }
@@ -2130,8 +2123,8 @@ function Business({ wi, sn, onStationSelect }: { wi: number; sn: string; onStati
   }
   const renderStationDiagnosis = (item: (typeof rows)[number]) => (
     <div key={item.station.name} className={num(item.record.chargeChange) < 0 ? "negative" : "positive"}>
-      <header><b>{item.station.name}</b><span>{pct(item.record.chargeChange)}</span></header>
-      <p>充电量 {qty(num(item.record.charge))} kWh · 毛利 {item.record.profit == null ? "待核算" : money(item.record.profit)}</p>
+      <header><b>{item.station.name}</b><span>电量 {pct(item.record.chargeChange)}</span></header>
+      <p>充电量 {qty(num(item.record.charge))} kWh · 毛利 {item.record.profit == null ? "待核算" : money(item.record.profit)} · 毛利环比 {pct(rowProfitChange(item))}</p>
       {renderAnalysisBlock(item)}
     </div>
   );
@@ -2141,12 +2134,12 @@ function Business({ wi, sn, onStationSelect }: { wi: number; sn: string; onStati
         <div>
           <span className="eyebrow">当周经营诊断</span>
           <h2>{displayWeek(week)} 全场站分析</h2>
-          <p>优先关注严重下降站点，再查看完整利润排名与全场诊断。</p>
+          <p>优先关注严重下降站点，再查看完整毛利排名与全场诊断。</p>
         </div>
         <span className="attention-count">重点关注 {attention.length} 个</span>
       </div>
       <div className="business-analysis-controls">
-        <div className="metric-switch"><button className={analysisView === "contribution" ? "active" : ""} onClick={() => setAnalysisView("contribution")}>各站利润排名</button><button className={analysisView === "diagnosis" ? "active" : ""} onClick={() => { setAnalysisView("diagnosis"); setDiagnosisMode(null); }}>全场站数据诊断分析</button></div>
+        <div className="metric-switch"><button className={analysisView === "contribution" ? "active" : ""} onClick={() => setAnalysisView("contribution")}>各站毛利排名</button><button className={analysisView === "diagnosis" ? "active" : ""} onClick={() => { setAnalysisView("diagnosis"); setDiagnosisMode(null); }}>全场站数据诊断分析</button></div>
         {analysisView === "diagnosis" && <div className="business-mode-tabs" aria-label="选择逐站分析类型">
           {(["fast", "slow", "mixed", "unknown"] as const).filter((mode) => mode !== "unknown" || modeGroups.unknown.length > 0).map((mode) => (
             <button key={mode} className={diagnosisMode === mode ? "active" : ""} onClick={() => setDiagnosisMode(mode)}>
@@ -2157,7 +2150,7 @@ function Business({ wi, sn, onStationSelect }: { wi: number; sn: string; onStati
         </div>}
       </div>
       {analysisView === "contribution" && <div className="business-ranking-grid">
-        <Panel title="毛利排名" sub="金额为毛利，箭头为充电量环比；下滑查看其余场站" extra="business-rank-panel"><BarList rows={rows} scrollable onStationSelect={onStationSelect} /></Panel>
+        <Panel title="毛利排名" sub="金额与箭头均为毛利；对比上周实际毛利" extra="business-rank-panel"><BarList rows={rows} scrollable onStationSelect={onStationSelect} /></Panel>
         <Panel title="充电量环比变化最大的5站" sub="本周对比上周，按环比变化幅度排序" extra="business-rank-panel">
           <div className="business-change-list">{changes.length ? changes.map((x) => <button type="button" onClick={()=>onStationSelect(x.station.name)} aria-label={`查看${x.station.name}场站分析`} key={x.station.name}>
             <b>{x.station.name}</b><strong className={x.rate >= 0 ? "up" : "down"}>{x.rate >= 0 ? "↑" : "↓"} {Math.abs(x.rate * 100).toFixed(1)}%</strong><small>{x.delta >= 0 ? "+" : ""}{qty(x.delta)} kWh</small>
@@ -2757,8 +2750,8 @@ function CompetitorEditor({
 }
 const metricChangeText = (label: string, current: number | null, previous: number | null) => {
   if (current == null) return `${label}待核算`;
-  if (!previous) return `${label}暂无可比上期`;
-  const change = current / previous - 1;
+  const change = metricChange(current, previous);
+  if (change == null) return `${label}暂无可比上期`;
   return `${label}${change >= 0 ? "增长" : "下降"}${Math.abs(change * 100).toFixed(1)}%`;
 };
 function generateStationAnalysis(station: S, week: string, cfg: StationConfig) {
@@ -4397,7 +4390,7 @@ function StationHistoryTable({
     return () => cancelAnimationFrame(frame);
   }, [station.name, station.records.length]);
   const changeFor = (current: number, previous: number, index: number) =>
-      index && previous ? current / previous - 1 : null,
+      index ? metricChange(current, previous) : null,
     cell = (value: number | null, previous: number | null, index: number, format: "qty" | "money" | "decimal" = "qty") => {
       if (value == null) return <><b>—</b><em>—</em></>;
       const display = format === "money" ? money(value)
@@ -4929,6 +4922,10 @@ function InteractiveChart({
     </div>
   );
 }
+function rowProfitChange(row: {station:S;record:R}) {
+  const index=allWeeks().indexOf(row.record.week);
+  return comparableProfitTotals([{current:row.record,previous:index>0?recordAt(row.station,index-1):undefined}]).change;
+}
 function BarList({
   rows,
   danger = false,
@@ -4962,8 +4959,8 @@ function BarList({
             </i>
           </div>
           <strong>{money(num(x.record.profit))}</strong>
-          <small className={num(x.record.chargeChange) >= 0 ? "up" : "down"} title="充电量较上周">
-            {pct(x.record.chargeChange)}
+          <small className={rowProfitChange(x) == null ? "" : rowProfitChange(x)! >= 0 ? "up" : "down"} title="毛利较上周实际毛利">
+            {pct(rowProfitChange(x))}
           </small>
         </div>
       ))}
@@ -5017,7 +5014,8 @@ function StationTable({
                 </>
               )}
               <TableHead className="num">毛利</TableHead>
-              <TableHead className="num">环比</TableHead>
+              <TableHead className="num">电量环比</TableHead>
+              <TableHead className="num">毛利环比</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -5075,11 +5073,14 @@ function StationTable({
                 >
                   {pct(x.record.chargeChange)}
                 </TableCell>
+                <TableCell className={`num ${rowProfitChange(x) == null ? "" : rowProfitChange(x)! >= 0 ? "up" : "down"}`}>
+                  {pct(rowProfitChange(x))}
+                </TableCell>
               </TableRow>
             ))}
             {!filtered.length && (
               <TableRow>
-                <TableCell colSpan={detailed ? 11 : 5} className="empty-cell">
+                <TableCell colSpan={detailed ? 12 : 6} className="empty-cell">
                   暂无数据
                 </TableCell>
               </TableRow>
