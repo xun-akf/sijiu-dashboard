@@ -1166,6 +1166,14 @@ function totals(sn: string, wi: number) {
   return {
     charge,
     income: cur.filter(r=>r.electricityRevenue!=null && r.serviceRevenue!=null).reduce((n,r)=>n+Number(r.electricityRevenue)+Number(r.serviceRevenue),0),
+    incomeChange: (() => {
+      const comparable = pairs.filter(({current,previous}) =>
+        current?.electricityRevenue != null && current?.serviceRevenue != null &&
+        previous?.electricityRevenue != null && previous?.serviceRevenue != null);
+      const before = comparable.reduce((sum,p) => sum + Number(p.previous!.electricityRevenue) + Number(p.previous!.serviceRevenue), 0);
+      const current = comparable.reduce((sum,p) => sum + Number(p.current!.electricityRevenue) + Number(p.current!.serviceRevenue), 0);
+      return before ? current / before - 1 : null;
+    })(),
     incomeCoverage: cur.filter(r=>r.electricityRevenue!=null && r.serviceRevenue!=null).length,
     revenue,
     profit,
@@ -1209,8 +1217,8 @@ function Overview({ wi, sn }: { wi: number; sn: string }) {
           change={t.cc}
           sub={`有记录 ${t.chargeCoverage}/${t.stationCount} 站`}
         />
-        <Kpi icon={<CircleDollarSign />} label={t.incomeCoverage<t.stationCount ? "收入（可核算小计）" : "收入"}
-          value={t.incomeCoverage ? money(t.income) : "金额待核算"} sub="售电收入＋服务费收入" />
+        <Kpi icon={<CircleDollarSign />} label={t.incomeCoverage<t.stationCount ? "总收入（可核算小计）" : "总收入"}
+          value={t.incomeCoverage ? money(t.income) : "金额待核算"} change={t.incomeChange} sub="电费＋服务费" />
         <Kpi
           icon={<CircleDollarSign />}
           label={t.serviceCoverage<t.stationCount?"服务费收入（可核算小计）":"服务费收入"}
