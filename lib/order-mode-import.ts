@@ -5,8 +5,9 @@ export function aggregateOrderRows(input:Record<string,string>[],stations:string
  const numeric=(raw:string)=>{const n=Number(raw);if(!raw?.trim()||!Number.isFinite(n)||n<0)throw new Error('电量必须为非负实测值');return n;};
  for(const r of input){
   const id=r['服务交易号']||'';if(!id.startsWith('S'))continue;
+  if(r['服务进程'] && r['服务进程']!=='已完成')continue;
   const charge=numeric(r['充电总电量']);if(charge===0)continue;
-  const date=r['日期']?.slice(0,10);if(!/^\d{4}-\d{2}-\d{2}$/.test(date||''))throw new Error('订单日期无效');
+  const date=(r['日期']||r['充电开始时间'])?.slice(0,10);if(!/^\d{4}-\d{2}-\d{2}$/.test(date||''))throw new Error('订单日期无效');
   const mode=r['充电模式']==='直流'?'fast':r['充电模式']==='交流'?'slow':null;if(!mode)throw new Error('订单充电模式无法识别');
   const signature=JSON.stringify([r['充电站名称'],date,mode,charge,...fields.map(f=>r[f])]);
   if(seen.has(id)){if(seen.get(id)!==signature)throw new Error('重复交易号的电量或模式冲突');duplicateOrders++;continue;}seen.set(id,signature);

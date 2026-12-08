@@ -22,6 +22,26 @@ export function resolveWeeklyPrice(json: string, week: string): TouPrice {
   return prior ? { ...emptyPrice(), ...prices[prior] } : emptyPrice();
 }
 
+/** Weekly versions become effective on the Sunday of the reporting week,
+ * except month week 1, whose monthly change starts on the first calendar day. */
+export function priceEffectiveDate(key: string): string {
+  if (/^\d{4}-\d{2}-\d{2}$/.test(key)) return key;
+  const p = parts(key);
+  if (!p.month || !p.week) return "";
+  const first = new Date(Date.UTC(p.year, p.month - 1, 1));
+  const wednesday = 1 + (3 - first.getUTCDay() + 7) % 7 + (p.week - 1) * 7;
+  const day = p.week === 1 ? 1 : wednesday - 3;
+  return new Date(Date.UTC(p.year, p.month - 1, day)).toISOString().slice(0, 10);
+}
+
+export function resolveDailyPrice(json: string, date: string): TouPrice {
+  let prices: Record<string, TouPrice>;
+  try { prices = JSON.parse(json || "{}"); } catch { return emptyPrice(); }
+  const key = Object.keys(prices).filter(key => priceEffectiveDate(key) && priceEffectiveDate(key) <= date)
+    .sort((a,b) => priceEffectiveDate(b).localeCompare(priceEffectiveDate(a)) || b.localeCompare(a))[0];
+  return key ? { ...emptyPrice(), ...prices[key] } : emptyPrice();
+}
+
 export function normalizeTouPrice(price: TouPrice): TouPrice {
   return {
     ...price,
@@ -30,7 +50,7 @@ export function normalizeTouPrice(price: TouPrice): TouPrice {
   };
 }
 
-export type EnergyRecord = { week: string; charge?: number | null; peak?: number | null; high?: number | null; flat?: number | null; valley?: number | null; weeklySegments?: EnergyRecord[] };
+export type EnergyRecord = { week: string; date?: string; charge?: number | null; peak?: number | null; high?: number | null; flat?: number | null; valley?: number | null; weeklySegments?: EnergyRecord[] };
 /** Use the confirmed TOU buckets as the weekly total when every bucket is present. */
 export function normalizeTouEnergy<T extends EnergyRecord>(record: T): T {
   const keys: TouKey[] = ["peak", "high", "flat", "valley"];
@@ -124,10 +144,10 @@ export function calculateOperatingMetrics(record: EnergyRecord, config: MetricCo
       servicePerKwh: charge && serviceRevenue != null ? serviceRevenue / charge : null,
       electricityProfitPerKwh: charge && profit != null && serviceRevenue != null ? (profit - serviceRevenue) / charge : null };
   }
-  const service = normalizeTouPrice(resolveWeeklyPrice(config.servicePricesJson || "", record.week));
-  const electricity = normalizeTouPrice(resolveWeeklyPrice(config.electricityPricesJson || "", record.week));
-  const settlementTotal = normalizeTouPrice(resolveWeeklyPrice(config.settlementTotalPricesJson || "", record.week));
-  const weekPart = costPeriod ?? parts(record.week);
+  const service = normalizeTouPrice((record.date ? resolveDailyPrice(config.servicePricesJson || "", record.date) : resolveWeeklyPrice(config.servicePricesJson || "", record.week)));
+  const electricity = normalizeTouPrice((record.date ? resolveDailyPrice(config.electricityPricesJson || "", record.date) : resolveWeeklyPrice(config.electricityPricesJson || "", record.week)));
+  const settlementTotal = normalizeTouPrice((record.date ? resolveDailyPrice(config.settlementTotalPricesJson || "", record.date) : resolveWeeklyPrice(config.settlementTotalPricesJson || "", record.week)));
+  const weekPart = costPeriod ?? (record.date ? {year: Number(record.date.slice(0,4)), month: Number(record.date.slice(5,7))} : parts(record.week));
   const costType = config.purchaseCostType || config.billingType || "大工业电价";
   const rawCost = costType === "一口价"
     ? resolveFixedCost(config, weekPart.year, weekPart.month)

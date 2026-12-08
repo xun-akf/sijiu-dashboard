@@ -67,7 +67,7 @@ export async function parseModeWorkbook(file: File, stationNames: string[], stat
   if(orders.length){
     const result=aggregateOrderRows(orders,stationNames,stationAliases);
     if(!result.rows.length)throw new Error("没有目录内可导入的有电量订单");
-    return {sheet:"全部订单工作表",fieldMapping:{station:"充电站名称",date:"日期",mode:"充电模式（直流/交流）",charge:"充电总电量",audit:`跨表去重${result.duplicateOrders}笔；忽略目录外${result.ignoredEnergy.toFixed(3)}度；${result.invalidGroups}组分时异常暂不计算金额`},rows:result.rows,sourceRows:result.rawRows.map(r=>Object.fromEntries(Object.entries(r).map(([k,v])=>[k,String(v??"")]))),ignored:["客户信息、手机、车牌、VIN、原表收入等非电量字段"]};
+    return {sheet:"全部订单工作表",fieldMapping:{station:"充电站名称",date:"日期 / 充电开始时间（当地日期）",mode:"充电模式（直流/交流）",charge:"充电总电量",audit:`跨表去重${result.duplicateOrders}笔；忽略目录外${result.ignoredEnergy.toFixed(3)}度；${result.invalidGroups}组分时异常暂不计算金额`},rows:result.rows,sourceRows:result.rawRows.map(r=>Object.fromEntries(Object.entries(r).map(([k,v])=>[k,String(v??"")]))),ignored:["客户信息、手机、车牌、VIN、原表收入等非电量字段"]};
   }
   for (const [sheetIndex,path] of sheetPaths.entries()) {
     const sourceRows: Record<string,string>[] = [];

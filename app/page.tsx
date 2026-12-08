@@ -686,7 +686,7 @@ async function parseWeeklyWorkbook(file: File): Promise<WorkbookParseResult> {
       if (!name || !week) return;
       const key = `${name}\u0000${week}`, group: ImportGroup = groups.get(key) || { name, week, values: {}, present: new Set<string>(), segments: new Map() };
       const date = importDate(period);
-      const segmentWeek = date ? importCalendarWeek(date) : week;
+      const segmentWeek = date ? date.toISOString().slice(0, 10) : week;
       const segment = group.segments.get(segmentWeek) || { values: {} as Record<string, number>, present: new Set<string>() };
       (["peak", "high", "flat", "valley", "charge"] as const).forEach((field) => {
         const column = header.mapped[field];
@@ -705,8 +705,8 @@ async function parseWeeklyWorkbook(file: File): Promise<WorkbookParseResult> {
     groups.forEach((group) => {
       const list = byStation.get(group.name) || [];
       const tou = ["peak", "high", "flat", "valley"].every((field) => group.present.has(field));
-      const weeklySegments = [...group.segments].map(([week, segment]) => ({ week, peak: segment.present.has("peak") ? segment.values.peak : null, high: segment.present.has("high") ? segment.values.high : null, flat: segment.present.has("flat") ? segment.values.flat : null, valley: segment.present.has("valley") ? segment.values.valley : null, charge: segment.present.has("charge") ? segment.values.charge : null }));
-      list.push({ week: group.week, peak: group.present.has("peak") ? group.values.peak : null, high: group.present.has("high") ? group.values.high : null, flat: group.present.has("flat") ? group.values.flat : null, valley: group.present.has("valley") ? group.values.valley : null, charge: group.present.has("charge") ? group.values.charge : tou ? group.values.peak + group.values.high + group.values.flat + group.values.valley : null, chargeChange: null, serviceRevenue: null, serviceChange: null, servicePerKwh: null, electricityProfitPerKwh: null, profit: null, ...(group.segments.size > 1 ? { weeklySegments } : {}) });
+      const weeklySegments = [...group.segments].map(([segmentKey, segment]) => ({ week: group.week, ...(/^\d{4}-\d{2}-\d{2}$/.test(segmentKey) ? { date: segmentKey } : {}), peak: segment.present.has("peak") ? segment.values.peak : null, high: segment.present.has("high") ? segment.values.high : null, flat: segment.present.has("flat") ? segment.values.flat : null, valley: segment.present.has("valley") ? segment.values.valley : null, charge: segment.present.has("charge") ? segment.values.charge : null }));
+      list.push({ week: group.week, peak: group.present.has("peak") ? group.values.peak : null, high: group.present.has("high") ? group.values.high : null, flat: group.present.has("flat") ? group.values.flat : null, valley: group.present.has("valley") ? group.values.valley : null, charge: group.present.has("charge") ? group.values.charge : tou ? group.values.peak + group.values.high + group.values.flat + group.values.valley : null, chargeChange: null, serviceRevenue: null, serviceChange: null, servicePerKwh: null, electricityProfitPerKwh: null, profit: null, ...(weeklySegments.some(segment => segment.date) ? { weeklySegments } : {}) });
       byStation.set(group.name, list);
     });
     const parsed = [...byStation].map(([name, records]) => ({ name, records: records.sort((a, b) => { const x = weekParts(a.week), y = weekParts(b.week); return x.year - y.year || x.month - y.month || x.week - y.week; }) }));

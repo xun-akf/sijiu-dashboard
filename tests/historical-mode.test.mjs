@@ -16,10 +16,10 @@ test('站点级月成本优先于全局成本，跨月不混用',()=>{
  assert.ok(Math.abs(sep.profit-6.86003)<1e-8);assert.ok(Math.abs(oct.profit-7.04671)<1e-8);
 });
 
-test('跨月周的周价不变，购电成本按实际日期月份切换',()=>{
+test('跨月周不得把12月新价提前用于11月，成本按实际月份切换',()=>{
  const config={purchaseCostType:'售电价',servicePricesJson:JSON.stringify({'2026年12月1周':{peak:'.2',high:'.2',flat:'.2',valley:'.2'}}),electricityPricesJson:JSON.stringify({'2026年12月1周':{peak:'1',high:'1',flat:'1',valley:'1'}})};
  const monthly={monthlyCostsJson:JSON.stringify({'2026-11':{'售电价':{peak:'.4',high:'.4',flat:'.4',valley:'.4'}},'2026-12':{'售电价':{peak:'.6',high:'.6',flat:'.6',valley:'.6'}}})};
  const fact={charge:10,peak:0,high:0,flat:10,valley:0};
- assert.ok(Math.abs(metrics.calculateHistoricalModeDay({...fact,date:'2026-11-29'},config,monthly).profit-8)<1e-8);
+ assert.equal(metrics.calculateHistoricalModeDay({...fact,date:'2026-11-29'},config,monthly).profit,null);
  assert.ok(Math.abs(metrics.calculateHistoricalModeDay({...fact,date:'2026-12-01'},config,monthly).profit-6)<1e-8);
 });
