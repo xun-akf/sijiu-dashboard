@@ -339,15 +339,21 @@ function useConfigs() {
 }
 async function saveDashboardPatch(patch: { stationData?: S[]; configs?: Record<string, StationConfig> }) {
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 30000);
+  let timeout: ReturnType<typeof setTimeout> | undefined;
   try {
-    const response = await dashboardFetch("/api/dashboard-state", {
+    const deadline = new Promise<never>((_, reject) => {
+      timeout = setTimeout(() => {
+        controller.abort();
+        reject(controller.signal.reason);
+      }, 30000);
+    });
+    const response = await Promise.race([deadline, dashboardFetch("/api/dashboard-state", {
       method: "PUT",
       credentials: "same-origin",
       headers: { "content-type": "application/json" },
       body: JSON.stringify(patch),
       signal: controller.signal,
-    });
+    })]);
     const body = await response.json().catch(() => ({})) as { error?: string };
     if (!response.ok) {
       if (response.status === 401 || response.status === 403)
@@ -2960,6 +2966,7 @@ function Config({
   const [search, setSearch] = useState(""),
     [status, setStatus] = useState(""),
     [editing, setEditing] = useState(false),
+    [savingConfig, setSavingConfig] = useState(false),
     [savingImport, setSavingImport] = useState(false),
     [preview, setPreview] = useState<{
       parsed: S[];
@@ -3098,14 +3105,18 @@ function Config({
 
     },
     doSave = async () => {
+      if (savingConfig) return;
+      setSavingConfig(true);
       setStatus("保存中…");
       try {
         await save();
         setEditing(false);
         setOpenPanels({});
-        setStatus("配置已保存，看板端刷新后同步更新");
+        setStatus("配置已保存到草稿，发布更新后同步到正式看板");
       } catch (error) {
         setStatus(error instanceof Error ? error.message : "保存失败");
+      } finally {
+        setSavingConfig(false);
       }
     },
     calculateImportedMetrics = (input: S[], resolvedNames: Record<string, string>) => input.map((importedStation) => {
@@ -3545,6 +3556,7 @@ function Config({
           </label>}
           {(configSection === "cost" || configSection === "price" || configSection === "profiles") && <button
             className="ghost edit-toggle"
+            disabled={savingConfig}
             onClick={() => {
               if (editing) setOpenPanels({});
               setEditing((v) => !v);
@@ -3553,8 +3565,8 @@ function Config({
             {editing ? "取消修改" : "修改"}
           </button>}
           {editing && (configSection === "cost" || configSection === "price" || configSection === "profiles") && (
-            <button className="save-button" onClick={doSave}>
-              保存并锁定
+            <button className="save-button" disabled={savingConfig} aria-busy={savingConfig} onClick={doSave}>
+              {savingConfig ? "保存中…" : "保存并锁定"}
             </button>
           )}
         </div>

@@ -119,7 +119,8 @@ export async function dashboardFetch(input: RequestInfo | URL, init?: RequestIni
   if (method === "PUT") {
     try {
       const body = JSON.parse(String(init?.body || "{}"));
-      await writeSharedState(dashboardClient, body);
+      init?.signal?.throwIfAborted();
+      await writeSharedState(dashboardClient, body, init?.signal);
       return jsonResponse({ ok: true });
     } catch (error) {
       return jsonResponse({ error: `保存失败：${error instanceof Error ? error.message : String(error)}` }, 500);

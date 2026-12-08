@@ -93,7 +93,7 @@ export async function readSharedState(client: AuthenticatedClient, role: AccessR
   return result;
 }
 
-export async function writeSharedState(client: AuthenticatedClient, patch: SharedDashboardState) {
+export async function writeSharedState(client: AuthenticatedClient, patch: SharedDashboardState, signal?: AbortSignal | null) {
   const cleanPatch = Object.fromEntries(
     Object.entries(patch).filter(([name, value]) => name in draftKeys && value !== undefined),
   ) as SharedDashboardState;
@@ -101,7 +101,8 @@ export async function writeSharedState(client: AuthenticatedClient, patch: Share
     key: (isAcceptanceDashboard ? acceptanceKeys : draftKeys)[name as keyof typeof draftKeys], value, updated_at: new Date().toISOString(),
   }));
   if (!rows.length) return;
-  const { error } = await client.from("dashboard_state").upsert(rows, { onConflict: "key" });
+  const request = client.from("dashboard_state").upsert(rows, { onConflict: "key" });
+  const { error } = await (signal ? request.abortSignal(signal) : request);
   if (error) throw error;
 }
 
