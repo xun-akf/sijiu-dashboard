@@ -4394,11 +4394,11 @@ function StationHistoryTable({
   const changeFor = (current: number, previous: number, index: number) =>
       index ? metricChange(current, previous) : null,
     cell = (value: number | null, previous: number | null, index: number, format: "qty" | "money" | "decimal" = "qty") => {
-      if (value == null) return <><b>—</b><em>—</em></>;
+      if (value == null) return <span className="history-value-change"><b>—</b><em>—</em></span>;
       const display = format === "money" ? money(value)
         : format === "decimal" ? `¥${value.toFixed(3)}` : qty(value),
         change = previous == null ? null : changeFor(value, previous, index);
-      return <><b>{display}</b><em className={change == null ? "" : change >= 0 ? "up" : "down"}>{pct(change)}</em></>;
+      return <span className="history-value-change"><b>{display}</b><em className={change == null ? "" : change >= 0 ? "up" : "down"}>{pct(change)}</em></span>;
     },
     editableValue = (record: R, key: keyof R, service = false) => {
       if (editingWeek !== record.week || service && isHistoricalActualWeek(record.week) || (key === "serviceRevenue" || key === "profit") && !isHistoricalActualWeek(record.week)) return null;

@@ -121,3 +121,8 @@
 .station-history-panel .history-matrix .latest-week{width:148px;min-width:148px;padding-right:10px}
 .station-history-panel .history-section-row th,.station-history-panel .history-section-row td{height:24px;padding-top:3px;padding-bottom:3px}
 .station-history-panel .history-matrix-scroll{padding-right:4px}
+
+/* The shared history cell stays on one line for every station. */
+.history-matrix .history-value-change{display:inline-flex!important;flex-direction:row!important;align-items:baseline;justify-content:flex-end;gap:7px;white-space:nowrap}
+.history-matrix .history-value-change>b,.history-matrix .history-value-change>em{display:inline!important;margin:0!important}
+.history-matrix .history-value-change>em{font-size:9px;font-style:normal}
