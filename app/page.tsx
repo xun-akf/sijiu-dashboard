@@ -886,6 +886,9 @@ export default function Home() {
       const index = records.findIndex((record) => record.week === week);
       if (index < 0) throw new Error("没有找到该周数据");
       records[index] = { ...records[index], ...patch };
+      // A manual weekly correction supersedes imported daily detail.
+      // Keeping the old detail silently restores the old amounts on recalculation.
+      delete records[index].weeklySegments;
       const edited = records[index];
       edited.charge = num(edited.peak) + num(edited.high) + num(edited.flat) + num(edited.valley);
       records.forEach((record, recordIndex) => {
@@ -3332,7 +3335,7 @@ function Config({
       setStatus("正在保存历史数据并重算环比…");
       try {
         const charge = num(dataDraft.peak) + num(dataDraft.high) + num(dataDraft.flat) + num(dataDraft.valley);
-        const metrics = calculateOperatingMetrics({ ...editableRecord, ...dataDraft, week: dataWeek, charge }, stationCfg, monthly);
+        const metrics = calculateOperatingMetrics({ ...editableRecord, ...dataDraft, weeklySegments: undefined, week: dataWeek, charge }, stationCfg, monthly);
         const merged = await onRecordSave(dataStation, dataWeek, {
           ...dataDraft, charge,
           peakServiceRevenue: editableRecord?.peakServiceRevenue ?? metrics.periodService.peak,
@@ -4341,7 +4344,9 @@ function StationHistoryTable({
             servicePerKwh: serviceRevenue != null && charge ? serviceRevenue / charge : null,
             electricityProfitPerKwh: serviceRevenue != null && profit != null && charge ? (profit - serviceRevenue) / charge : null,
           }, true);
-          await save(undefined, merged);
+          const latestWeek = [...new Set(merged.flatMap((item) => item.records.map((record) => record.week)))]
+            .sort((left, right) => weekOrderValue(left) - weekOrderValue(right)).at(-1) || editingWeek;
+          await save(generateWeeklyAnalyses(merged, latestWeek, cfg), merged);
           setEditingWeek(null);
           setDraft({});
           setStatus("历史原表数值已保存，未按现价重算");
@@ -4352,7 +4357,7 @@ function StationHistoryTable({
           + num(draft.flatServiceRevenue)
           + num(draft.valleyServiceRevenue),
           charge = num(draft.peak) + num(draft.high) + num(draft.flat) + num(draft.valley),
-          metrics = calculateOperatingMetrics({ ...station.records.find((item) => item.week === editingWeek), ...draft, week: editingWeek, charge }, stationCfg, { ...emptyConfig, ...cfg.__monthly__ }),
+          metrics = calculateOperatingMetrics({ ...station.records.find((item) => item.week === editingWeek), ...draft, weeklySegments: undefined, week: editingWeek, charge }, stationCfg, { ...emptyConfig, ...cfg.__monthly__ }),
           merged = await onRecordSave(station.name, editingWeek, {
             ...draft, charge,
             peakServiceRevenue: metrics.periodService.peak,
