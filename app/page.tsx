@@ -1773,7 +1773,9 @@ function StationAnalysis({
     [totalChargeOnly, setTotalChargeOnly] = useState(false),
     [showAllCompetitorChanges, setShowAllCompetitorChanges] = useState(false),
     [jumpToCompetitor, setJumpToCompetitor] = useState(""),
-    [saved, setSaved] = useState(false);
+    [saved, setSaved] = useState(false),
+    [profileSaving, setProfileSaving] = useState(false),
+    [profileSaveError, setProfileSaveError] = useState("");
   const competitorOverview = useMemo(() => buildCompetitorOverview(
     cfg, stations.map((station) => station.name), allWeeks(), selectedWeek,
   ), [cfg, isAll, selectedWeek]);
@@ -1795,13 +1797,21 @@ function StationAnalysis({
     update(selected.name, field, JSON.stringify({ ...values, [selectedWeek]: value }));
   };
   const doSave = async () => {
-    const latestWeek = selected.records.at(-1)?.week || "";
-    await save({ ...cfg, [selected.name]: { ...c, analysis: stationAnalysis(selected, latestWeek, c) } });
-    setEditing(false);
-    setOriginalCompetitors(null);
-    setOriginalCompetitorHistory(null);
-    setSaved(true);
-    setTimeout(() => setSaved(false), 1600);
+    if (profileSaving) return;
+    setProfileSaving(true);
+    setProfileSaveError("");
+    try {
+      await save({ ...cfg, [selected.name]: { ...c } });
+      setEditing(false);
+      setOriginalCompetitors(null);
+      setOriginalCompetitorHistory(null);
+      setSaved(true);
+      setTimeout(() => setSaved(false), 3000);
+    } catch (error) {
+      setProfileSaveError(error instanceof Error ? error.message : "保存失败，请重试");
+    } finally {
+      setProfileSaving(false);
+    }
   };
   return (
     <>
@@ -1917,11 +1927,12 @@ function StationAnalysis({
               取消
             </button>
           )}
-          <button onClick={() => editing ? void doSave() : (setOriginalCompetitors(c.competitorsJson), setOriginalCompetitorHistory(c.competitorsByWeekJson), setEditing(true))}>
-            {saved ? "已保存 ✓" : editing ? "保存" : "编辑资料"}
+          <button disabled={profileSaving} aria-busy={profileSaving} onClick={() => editing ? void doSave() : (setOriginalCompetitors(c.competitorsJson), setOriginalCompetitorHistory(c.competitorsByWeekJson), setEditing(true))}>
+            {profileSaving ? "保存中…" : saved ? "已保存 ✓" : editing ? "保存" : "编辑资料"}
           </button>
         </div>}
       </div>
+      {profileSaveError && <p role="alert" className="import-status">{profileSaveError}</p>}
       <div className={`kpi-grid${isAll ? "" : " station-kpi-grid"}`}>
         <Kpi
           icon={<BatteryCharging />}

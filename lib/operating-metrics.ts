@@ -271,7 +271,7 @@ export function recalculateChangedConfigurations<T extends { name: string; recor
   // Notes, analysis and other display edits cannot change accounting.
   // Compare rate inputs once per station before parsing every historical week.
   const accountingFields: (keyof MetricConfig)[] = [
-    "billingType", "purchaseCostType", "costRegion", "location", "unifiedPrice",
+    "billingType", "purchaseCostType", "costRegion", "unifiedPrice",
     "servicePricesJson", "settlementTotalPricesJson", "electricityPricesJson",
     "monthlyCostsJson", "gridFeesJson",
   ];
