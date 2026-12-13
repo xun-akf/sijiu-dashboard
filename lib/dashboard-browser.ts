@@ -141,7 +141,9 @@ export async function dashboardFetch(input: RequestInfo | URL, init?: RequestIni
       window.dispatchEvent(new Event("dashboard-refresh-requested"));
       return jsonResponse({ ok: true });
     } catch (error) {
-      return jsonResponse({ error: `保存失败：${error instanceof Error ? error.message : String(error)}` }, 500);
+      return jsonResponse({ error: init?.signal?.aborted
+        ? "保存响应超时，核对后仍未确认写入；请刷新检查数据后再操作，避免重复提交"
+        : `保存失败：${error instanceof Error ? error.message : String(error)}` }, 500);
     }
   }
   if (method === "POST") {

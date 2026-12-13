@@ -99,7 +99,24 @@ export async function writeSharedState(client: AuthenticatedClient, patch: Share
     Object.entries(patch).filter(([name, value]) => name in draftKeys && value !== undefined),
   ) as SharedDashboardState;
   if (cleanPatch.configs) {
-    const current = await readSharedState(client, "operator");
+    // Saving needs only the previous draft configuration and (when not supplied)
+    // its data. Published/legacy snapshots are for recovery, not every write.
+    signal?.throwIfAborted();
+    const keys = isAcceptanceDashboard ? acceptanceKeys : draftKeys;
+    const readKeys = [keys.configs, ...(cleanPatch.stationData === undefined ? [keys.stationData] : [])];
+    const read = client.from("dashboard_state").select("key,value").in("key", readKeys);
+    const {data: draftRows, error: readError} = await (signal ? read.abortSignal(signal) : read);
+    if (readError) throw readError;
+    const current: SharedDashboardState = {
+      configs: draftRows?.find(row => row.key === keys.configs)?.value,
+      stationData: cleanPatch.stationData ?? draftRows?.find(row => row.key === keys.stationData)?.value,
+    };
+    if (!isObject(current.configs) || !isObject(current.configs.__monthly__) || !Array.isArray(current.stationData)) {
+      const recovered = await readSharedState(client, "operator");
+      current.configs = recovered.configs;
+      current.stationData = cleanPatch.stationData ?? recovered.stationData;
+    }
+    signal?.throwIfAborted();
     type Station = {name:string;records:Array<EnergyRecord & Record<string,unknown>>};
     cleanPatch.stationData = recalculateChangedConfigurations(
       (cleanPatch.stationData ?? current.stationData) as Station[],
@@ -109,9 +126,26 @@ export async function writeSharedState(client: AuthenticatedClient, patch: Share
     key: (isAcceptanceDashboard ? acceptanceKeys : draftKeys)[name as keyof typeof draftKeys], value, updated_at: new Date().toISOString(),
   }));
   if (!rows.length) return;
-  const request = client.from("dashboard_state").upsert(rows, { onConflict: "key" });
-  const { error } = await (signal ? request.abortSignal(signal) : request);
-  if (error) throw error;
+  signal?.throwIfAborted();
+  let writeError: unknown;
+  try {
+    const request = client.from("dashboard_state").upsert(rows, { onConflict: "key" });
+    const { error } = await (signal ? request.abortSignal(signal) : request);
+    if (error) throw error;
+    return;
+  } catch (error) { writeError = error; }
+  // A lost response is not proof of a failed commit. Check this exact write's
+  // timestamp using a fresh signal; never submit the payload a second time.
+  const receiptController = new AbortController();
+  const receiptTimer = setTimeout(() => receiptController.abort(), 8000);
+  try {
+    const {data: receipts, error} = await client.from("dashboard_state")
+      .select("key,updated_at").in("key", rows.map(row => row.key)).abortSignal(receiptController.signal);
+    if (!error && rows.every(row => receipts?.some(receipt => receipt.key === row.key
+      && Date.parse(receipt.updated_at) === Date.parse(row.updated_at)))) return;
+  } catch { /* An unavailable receipt must not be treated as a successful save. */ }
+  finally { clearTimeout(receiptTimer); }
+  throw writeError;
 }
 
 export async function publishSharedState(client: AuthenticatedClient) {

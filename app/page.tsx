@@ -347,19 +347,16 @@ async function saveDashboardPatch(patch: { stationData?: S[]; configs?: Record<s
   const controller = new AbortController();
   let timeout: ReturnType<typeof setTimeout> | undefined;
   try {
-    const deadline = new Promise<never>((_, reject) => {
-      timeout = setTimeout(() => {
-        controller.abort();
-        reject(controller.signal.reason);
-      }, 30000);
-    });
-    const response = await Promise.race([deadline, dashboardFetch("/api/dashboard-state", {
+    // The write observes this signal through its prerequisite read and commit.
+    // Let it finish its independent receipt check if the response is lost.
+    timeout = setTimeout(() => controller.abort(), 90000);
+    const response = await dashboardFetch("/api/dashboard-state", {
       method: "PUT",
       credentials: "same-origin",
       headers: { "content-type": "application/json" },
       body: JSON.stringify(patch),
       signal: controller.signal,
-    })]);
+    });
     const body = await response.json().catch(() => ({})) as { error?: string };
     if (!response.ok) {
       if (response.status === 401 || response.status === 403)
