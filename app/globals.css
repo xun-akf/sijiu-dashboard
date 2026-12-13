@@ -111,3 +111,13 @@
 .data-center-shortcuts button.pricing-shortcut:hover{background:#22664f;border-color:#54e7b6;color:#fff}
 .data-center-shortcuts button.pricing-shortcut.active{background:#36d399;color:#06251a;border-color:#79f6cc;box-shadow:0 0 0 2px #36d39935}
 .data-center-shortcuts button.pricing-shortcut:focus-visible{outline:2px solid #9bffdc;outline-offset:3px}
+
+/* Compact history: keep comparison beside its value and reduce empty space. */
+.station-history-panel .history-matrix th,.station-history-panel .history-matrix td{width:142px;min-width:142px;padding:6px 8px;line-height:1.5}
+.station-history-panel .history-matrix .metric-col{width:112px!important;min-width:112px!important}
+.station-history-panel .history-matrix td b,.station-history-panel .history-matrix td em{display:inline-block;vertical-align:baseline}
+.station-history-panel .history-matrix td b{font-variant-numeric:tabular-nums}
+.station-history-panel .history-matrix td em{margin:0 0 0 7px;font-size:9px;white-space:nowrap}
+.station-history-panel .history-matrix .latest-week{width:148px;min-width:148px;padding-right:10px}
+.station-history-panel .history-section-row th,.station-history-panel .history-section-row td{height:24px;padding-top:3px;padding-bottom:3px}
+.station-history-panel .history-matrix-scroll{padding-right:4px}
