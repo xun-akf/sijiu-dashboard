@@ -268,7 +268,18 @@ export function recalculateChangedConfigurations<T extends { name: string; recor
   stations:T[], previous:Record<string,MetricConfig>, next:Record<string,MetricConfig>,
 ):T[] {
   const keys:TouKey[]=["peak","high","flat","valley"];
+  // Notes, analysis and other display edits cannot change accounting.
+  // Compare rate inputs once per station before parsing every historical week.
+  const accountingFields: (keyof MetricConfig)[] = [
+    "billingType", "purchaseCostType", "costRegion", "location", "unifiedPrice",
+    "servicePricesJson", "settlementTotalPricesJson", "electricityPricesJson",
+    "monthlyCostsJson", "gridFeesJson",
+  ];
+  const sameAccounting = (a: MetricConfig = {}, b: MetricConfig = {}) =>
+    accountingFields.every(key => (a[key] || "") === (b[key] || ""));
+  const monthlyUnchanged = sameAccounting(previous.__monthly__, next.__monthly__);
   return stations.map(station=>{
+    if (monthlyUnchanged && sameAccounting(previous[station.name], next[station.name])) return station;
     let changed=false;
     const records=station.records.map(record=>{
       const before=calculateOperatingMetrics(record,previous[station.name]||{},previous.__monthly__||{});
