@@ -1713,17 +1713,7 @@ function AnalysisPoints({ text }: {text:string}) {
   const reason=sentences.find(s=>s.startsWith("主要原因："));
   const summary=sentences.find(s=>!s.startsWith("主要原因：")) || "";
   const action=[...sentences].reverse().find(s=>/^(建议|保持|优先|先|仅对|重点|跟踪|核对|拆分)/.test(s));
-  const supporting=sentences.filter(s=>s!==summary && s!==reason && s!==action);
-  return <div className="analysis-points" style={{fontSize:"inherit",lineHeight:1.75}}>
-    <ul style={{margin:"10px 0",paddingLeft:18,display:"grid",gap:8}}>
-      {summary && <li><strong>经营变化：</strong>{summary}。</li>}
-      {reason && <li><strong>主要原因：</strong>{reason.replace(/^主要原因：/,"")}。</li>}
-      {action && <li><strong>建议动作：</strong>{action}。</li>}
-    </ul>
-    {supporting.length>0 && <details><summary style={{cursor:"pointer",color:"#93b7a9",fontSize:"0.9em"}}>展开数据依据（{supporting.length}项）</summary>
-      <ul style={{paddingLeft:18,margin:"8px 0"}}>{supporting.map((s,i)=><li key={i} style={{marginBottom:6}}>{s}。</li>)}</ul>
-    </details>}
-  </div>;
+  return <p>{[summary, reason?.replace(/^主要原因：/,""), action].filter(Boolean).map(s=>s+"。").join("")}</p>;
 }
 function StationAnalysis({
   wi,
