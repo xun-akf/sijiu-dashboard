@@ -1,3 +1,4 @@
+import { linkRecordMetrics } from "./record-linkage";
 import { recalculateChangedConfigurations, type EnergyRecord, type MetricConfig } from "./operating-metrics";
 import type { AccessRole } from "@/lib/access-control";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -122,6 +123,7 @@ export async function writeSharedState(client: AuthenticatedClient, patch: Share
       (cleanPatch.stationData ?? current.stationData) as Station[],
       current.configs as Record<string,MetricConfig>, cleanPatch.configs as Record<string,MetricConfig>);
   }
+  if (Array.isArray(cleanPatch.stationData)) cleanPatch.stationData = linkRecordMetrics(cleanPatch.stationData);
   const rows = Object.entries(cleanPatch).map(([name, value]) => ({
     key: (isAcceptanceDashboard ? acceptanceKeys : draftKeys)[name as keyof typeof draftKeys], value, updated_at: new Date().toISOString(),
   }));

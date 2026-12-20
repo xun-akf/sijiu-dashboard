@@ -1,4 +1,6 @@
 "use client";
+import { weeklyDiagnosis, type Members } from "@/lib/weekly-diagnosis";
+import { editWeeklyRecord, linkRecordMetrics } from "@/lib/record-linkage";
 import "./diagnosis.css";
 import "./charging-mode.css";
 import { calculateDiscountedPeriods, deriveActivityComponents } from "./market-discount";
@@ -880,15 +882,15 @@ export default function Home() {
     return merged;
   };
   const updateWeeklyRecord = async (stationName: string, week: string, patch: Partial<R>, deferSave = false) => {
-    const merged = stationData.map((station) => {
+    const merged = linkRecordMetrics(stationData.map((station) => {
       if (station.name !== stationName) return station;
       const records = station.records.map((record) => ({ ...record }));
       const index = records.findIndex((record) => record.week === week);
       if (index < 0) throw new Error("没有找到该周数据");
-      records[index] = { ...records[index], ...patch };
+      records[index] = editWeeklyRecord(records[index], patch, {}, {}, true);
       // A manual weekly correction supersedes imported daily detail.
       // Keeping the old detail silently restores the old amounts on recalculation.
-      delete records[index].weeklySegments;
+
       const edited = records[index];
       edited.charge = num(edited.peak) + num(edited.high) + num(edited.flat) + num(edited.valley);
       records.forEach((record, recordIndex) => {
@@ -907,7 +909,7 @@ export default function Home() {
           : null;
       });
       return { ...station, records };
-    });
+    }));
     if (!deferSave) await saveDashboardPatch({ stationData: merged });
     setStationData(merged);
     return merged;
@@ -2025,6 +2027,16 @@ function StationAnalysis({
   );
 }
 function Business({ wi, sn, onStationSelect }: { wi: number; sn: string; onStationSelect:(name:string)=>void }) {
+  const [analysisMembers, setAnalysisMembers] = useState<Members>();
+  useEffect(() => {
+    let active = true;
+    const refresh = () => { void dashboardClient.from("dashboard_state").select("value").eq("key", "member_repeat_published").maybeSingle().then(({data,error}) => {
+      if(active && !error) setAnalysisMembers(data?.value as Members);
+    }); };
+    refresh();
+    window.addEventListener("dashboard-state-changed", refresh);
+    return () => {active=false; window.removeEventListener("dashboard-state-changed", refresh);};
+  }, []);
   const week = allWeeks()[wi],
     [analysisView, setAnalysisView] = useState<"contribution" | "diagnosis">("contribution"),
     [diagnosisMode, setDiagnosisMode] = useState<"fast" | "slow" | "mixed" | "unknown" | null>(null),
@@ -2072,14 +2084,17 @@ function Business({ wi, sn, onStationSelect }: { wi: number; sn: string; onStati
     if (!range) return;
     let live = true;
     setClassified(null);
-    loadModeData(priorStart, range.end).then((result) => {
+    const refresh = () => { loadModeData(priorStart, range.end).then((result) => {
       if (live) { setClassified(result); setClassificationError(""); }
-    }).catch(() => { if (live) setClassificationError("分类数据读取失败，请稍后重试"); });
-    return () => { live = false; };
+    }).catch(() => { if (live) setClassificationError("分类数据读取失败，请稍后重试"); }); };
+    refresh();
+    window.addEventListener("dashboard-state-changed", refresh);
+    window.addEventListener("dashboard-remote-configs", refresh);
+    return () => { live = false; window.removeEventListener("dashboard-state-changed", refresh); window.removeEventListener("dashboard-remote-configs", refresh); };
   }, [priorStart, range?.end]);
   const renderAnalysisBlock = (item: (typeof rows)[number]) => {
     const name = item.station.name,
-      value = conciseStationDiagnosis(item.station, week, { ...emptyConfig, ...cfg[name] }),
+      value = conciseStationDiagnosis(item.station, week, { ...emptyConfig, ...cfg[name] }, analysisMembers),
       editing = editingStation === name;
     return (
       <div className="analysis-view">
@@ -2765,57 +2780,8 @@ const metricChangeText = (label: string, current: number | null, previous: numbe
   if (change == null) return `${label}暂无可比上期`;
   return `${label}${change >= 0 ? "增长" : "下降"}${Math.abs(change * 100).toFixed(1)}%`;
 };
-function generateStationAnalysis(station: S, week: string, cfg: StationConfig) {
-  const index = station.records.findIndex((record) => record.week === week),
-    current = station.records[index],
-    preceding = allWeeks().filter((candidate) => weekOrderValue(candidate) < weekOrderValue(week)).sort((a, b) => weekOrderValue(b) - weekOrderValue(a))[0],
-    previous = station.records.find((record) => record.week === preceding);
-  if (!current) return "该周期暂无数据，暂不生成分析。";
-  const periods: [keyof Pick<R, "peak" | "high" | "flat" | "valley">, string][] = [
-      ["peak", "尖"], ["high", "峰"], ["flat", "平"], ["valley", "谷"],
-    ],
-    periodChanges = periods.map(([key, label]) => ({
-      label,
-      value: previous && num(previous[key])
-        ? num(current[key]) / num(previous[key]) - 1
-        : null,
-    })).filter((item) => item.value != null),
-    weakest = [...periodChanges].sort((a, b) => num(a.value) - num(b.value))[0],
-    strongest = [...periodChanges].sort((a, b) => num(b.value) - num(a.value))[0],
-    competitors = safeJson<Competitor[]>(cfg.competitorsJson, []),
-    resolvedOwnPrices = resolveWeeklyPrice(safeJson<Record<string, Record<string, PeriodPrice>>>(cfg.marketPricesByPlatformJson, {})["已导入"] ? JSON.stringify(safeJson<Record<string, Record<string, PeriodPrice>>>(cfg.marketPricesByPlatformJson, {})["已导入"]) : cfg.externalPricesJson, week),
-    ownPrices = Object.values(resolvedOwnPrices).some(Boolean) ? resolvedOwnPrices
-      : { peak: cfg.weeklyPeak, high: cfg.weeklyHigh, flat: cfg.weeklyFlat, valley: cfg.weeklyValley },
-    validPrice = (value: string | number | undefined) => {
-      if (value === "" || value == null) return null;
-      const parsed = Number(value);
-      return Number.isFinite(parsed) && parsed >= 0 ? parsed : null;
-    },
-    priceDiffs = periods.flatMap(([key]) => {
-      const own = validPrice(ownPrices[key]),
-        values = competitors.map((competitor) => validPrice((competitor.total || competitor)[key]))
-          .filter((value): value is number => value != null);
-      if (own == null || !values.length) return [];
-      return [own - values.reduce((sum, value) => sum + value, 0) / values.length];
-    }),
-    averagePriceDiff = priceDiffs.length
-      ? priceDiffs.reduce((sum, value) => sum + value, 0) / priceDiffs.length
-      : null,
-    validDistances = competitors.map((competitor) => ({
-      name: competitor.name,
-      value: Number((competitor.distance || "").match(/[\d.]+/)?.[0]),
-    })).filter((item) => Number.isFinite(item.value)),
-    nearest = [...validDistances].sort((a, b) => a.value - b.value)[0],
-    // Weather is a station-level note without a week/date key. Reusing it for
-    // each weekly report can attach an old day's conditions to new data.
-    context = [cfg.location, cfg.customers].filter(Boolean).join("；"),
-    cause = num(current.chargeChange) < -0.05
-      ? `${weakest ? `${weakest.label}段降幅最大（${pct(weakest.value)}）` : "分时段需继续核验"}`
-      : `${strongest ? `${strongest.label}段表现较好（${pct(strongest.value)}）` : "各时段总体平稳"}`,
-    action = competitors.length
-      ? `${averagePriceDiff == null ? "竞站分时价格待补充" : `本站有效时段均价较周边${averagePriceDiff >= 0 ? "高" : "低"}${Math.abs(averagePriceDiff).toFixed(3)}元/度`}${nearest ? `，最近竞站为${nearest.name}` : "，距离待补充"}；建议优先核查下降时段的客流与设备状态。`
-      : "竞站价格暂未完整核验，先核查客流、设备在线情况与分时结构，不对原因作主观判断。";
-  return `${metricChangeText("充电量", current.charge, previous?.charge ?? null)}，${metricChangeText("服务费收入", current.serviceRevenue, previous?.serviceRevenue ?? null)}，${current.profit == null ? "毛利待核算" : `毛利${money(current.profit)}`}；${cause}。${context ? `场景核验：${context}。` : ""}${action}`;
+function generateStationAnalysis(station: S, week: string, cfg: StationConfig, members?: Members) {
+  return weeklyDiagnosis(station, week, cfg, members);
 }
 // Manual text is stored by station AND week in the published/draft configs JSON.
 // The legacy `analysis` field remains a generated/latest-week compatibility value.
@@ -2827,15 +2793,8 @@ function manualAnalysis(config: StationConfig, week: string): string | undefined
 function stationAnalysis(station: S, week: string, config: StationConfig): string {
   return manualAnalysis(config, week) ?? generateStationAnalysis(station, week, config);
 }
-function conciseStationDiagnosis(station: S, week: string, config: StationConfig): string {
-  const manual = manualAnalysis(config, week);
-  if (manual !== undefined) return manual;
-  const generated = generateStationAnalysis(station, week, config);
-  const detail = generated.split("；").slice(1).join("；");
-  if (!detail) return generated;
-  const sentences = detail.split("。").map((sentence) => sentence.trim())
-    .filter((sentence) => sentence && !sentence.startsWith("场景核验："));
-  return sentences.slice(0, 2).join("。") + (sentences.length ? "。" : "");
+function conciseStationDiagnosis(station: S, week: string, config: StationConfig, members?: Members): string {
+  return manualAnalysis(config, week) ?? generateStationAnalysis(station, week, config, members);
 }
 function withManualAnalysis(config: StationConfig, week: string, text: string): StationConfig {
   return { ...config, analysisByWeekJson: JSON.stringify({
@@ -3345,27 +3304,9 @@ function Config({
     saveRecordEditor = async () => {
       setStatus("正在保存历史数据并重算环比…");
       try {
-        const charge = num(dataDraft.peak) + num(dataDraft.high) + num(dataDraft.flat) + num(dataDraft.valley);
-        const metrics = calculateOperatingMetrics({ ...editableRecord, ...dataDraft, weeklySegments: undefined, week: dataWeek, charge }, stationCfg, monthly);
-        const energyChanged = (["peak", "high", "flat", "valley"] as const).some(key => dataDraft[key] !== editableRecord?.[key]);
-        const manualService = dataDraft.serviceRevenue !== editableRecord?.serviceRevenue;
-        const manualProfit = dataDraft.profit !== editableRecord?.profit;
-        const merged = await onRecordSave(dataStation, dataWeek, {
-          ...dataDraft, charge,
-          peakServiceRevenue: energyChanged ? metrics.periodService.peak : editableRecord?.peakServiceRevenue ?? metrics.periodService.peak,
-          highServiceRevenue: energyChanged ? metrics.periodService.high : editableRecord?.highServiceRevenue ?? metrics.periodService.high,
-          flatServiceRevenue: energyChanged ? metrics.periodService.flat : editableRecord?.flatServiceRevenue ?? metrics.periodService.flat,
-          valleyServiceRevenue: energyChanged ? metrics.periodService.valley : editableRecord?.valleyServiceRevenue ?? metrics.periodService.valley,
-          peakProfit: energyChanged ? metrics.periodProfit.peak : editableRecord?.peakProfit ?? metrics.periodProfit.peak,
-          highProfit: energyChanged ? metrics.periodProfit.high : editableRecord?.highProfit ?? metrics.periodProfit.high,
-          flatProfit: energyChanged ? metrics.periodProfit.flat : editableRecord?.flatProfit ?? metrics.periodProfit.flat,
-          valleyProfit: energyChanged ? metrics.periodProfit.valley : editableRecord?.valleyProfit ?? metrics.periodProfit.valley,
-          electricityRevenue: energyChanged ? metrics.electricityRevenue : editableRecord?.electricityRevenue ?? metrics.electricityRevenue,
-          serviceRevenue: manualService ? dataDraft.serviceRevenue : energyChanged ? metrics.serviceRevenue : editableRecord?.serviceRevenue,
-          profit: manualProfit ? dataDraft.profit : energyChanged ? metrics.profit : editableRecord?.profit,
-          servicePerKwh: energyChanged ? metrics.servicePerKwh : editableRecord?.servicePerKwh ?? metrics.servicePerKwh,
-          electricityProfitPerKwh: energyChanged ? metrics.electricityProfitPerKwh : editableRecord?.electricityProfitPerKwh ?? metrics.electricityProfitPerKwh,
-        }, true);
+        if (!editableRecord) throw new Error("没有找到该周记录");
+        const corrected = editWeeklyRecord(editableRecord, dataDraft, stationCfg, monthly, isHistoricalActualWeek(dataWeek));
+        const merged = await onRecordSave(dataStation, dataWeek, corrected, true);
         const latestWeek = [...new Set(merged.flatMap((station) => station.records.map((item) => item.week)))]
           .sort((left, right) => weekOrderValue(left) - weekOrderValue(right)).at(-1) || dataWeek;
         await save(generateWeeklyAnalyses(merged, latestWeek, cfg), merged);
@@ -4349,45 +4290,10 @@ function StationHistoryTable({
       if (!editingWeek) return;
       setStatus("保存中…");
       try {
-        if (isHistoricalActualWeek(editingWeek)) {
-          const charge = num(draft.peak) + num(draft.high) + num(draft.flat) + num(draft.valley);
-          const serviceRevenue = draft.serviceRevenue == null ? null : num(draft.serviceRevenue);
-          const profit = draft.profit == null ? null : num(draft.profit);
-          const merged = await onRecordSave(station.name, editingWeek, {
-            ...draft, charge, serviceRevenue, profit,
-            servicePerKwh: serviceRevenue != null && charge ? serviceRevenue / charge : null,
-            electricityProfitPerKwh: serviceRevenue != null && profit != null && charge ? (profit - serviceRevenue) / charge : null,
-          }, true);
-          const latestWeek = [...new Set(merged.flatMap((item) => item.records.map((record) => record.week)))]
-            .sort((left, right) => weekOrderValue(left) - weekOrderValue(right)).at(-1) || editingWeek;
-          await save(generateWeeklyAnalyses(merged, latestWeek, cfg), merged);
-          setEditingWeek(null);
-          setDraft({});
-          setStatus("历史原表数值已保存，未按现价重算");
-          return;
-        }
-        const serviceRevenue = num(draft.peakServiceRevenue)
-          + num(draft.highServiceRevenue)
-          + num(draft.flatServiceRevenue)
-          + num(draft.valleyServiceRevenue),
-          charge = num(draft.peak) + num(draft.high) + num(draft.flat) + num(draft.valley),
-          metrics = calculateOperatingMetrics({ ...station.records.find((item) => item.week === editingWeek), ...draft, weeklySegments: undefined, week: editingWeek, charge }, stationCfg, { ...emptyConfig, ...cfg.__monthly__ }),
-          merged = await onRecordSave(station.name, editingWeek, {
-            ...draft, charge,
-            peakServiceRevenue: metrics.periodService.peak,
-            highServiceRevenue: metrics.periodService.high,
-            flatServiceRevenue: metrics.periodService.flat,
-            valleyServiceRevenue: metrics.periodService.valley,
-            peakProfit: metrics.periodProfit.peak,
-            highProfit: metrics.periodProfit.high,
-            flatProfit: metrics.periodProfit.flat,
-            valleyProfit: metrics.periodProfit.valley,
-            electricityRevenue: metrics.electricityRevenue,
-            serviceRevenue: metrics.serviceRevenue ?? serviceRevenue,
-            profit: metrics.profit,
-            servicePerKwh: metrics.servicePerKwh,
-            electricityProfitPerKwh: metrics.electricityProfitPerKwh,
-          }, true);
+        const original = station.records.find(item => item.week === editingWeek);
+        if (!original) throw new Error("没有找到该周记录");
+        const corrected = editWeeklyRecord(original, draft, stationCfg, { ...emptyConfig, ...cfg.__monthly__ }, isHistoricalActualWeek(editingWeek));
+        const merged = await onRecordSave(station.name, editingWeek, corrected, true);
         const latestWeek = [...new Set(merged.flatMap((item) => item.records.map((record) => record.week)))]
           .sort((left, right) => weekOrderValue(left) - weekOrderValue(right)).at(-1) || editingWeek;
         await save(generateWeeklyAnalyses(merged, latestWeek, cfg), merged);
@@ -5107,3 +5013,4 @@ function StationTable({
     </>
   );
 }
+

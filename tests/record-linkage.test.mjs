@@ -1,0 +1,11 @@
+import test from 'node:test';import assert from 'node:assert/strict';
+import {editWeeklyRecord,linkRecordMetrics} from '../lib/record-linkage.ts';
+import {weeklyDiagnosis} from '../lib/weekly-diagnosis.ts';
+const price=JSON.stringify({'2026年12月1周':{peak:'.1',high:'.2',flat:'.2',valley:'.2'}});
+const cfg={servicePricesJson:price,electricityPricesJson:price,purchaseCostType:'一口价',unifiedPrice:'.1'};
+const row={week:'2026年12月2周',charge:40,peak:10,high:10,flat:10,valley:10,serviceRevenue:7,profit:10};
+test('all manual editors recalculate whole-week revenue after energy correction',()=>{const r=editWeeklyRecord(row,{...row,flat:20},cfg,{});assert.equal(r.charge,50);assert.equal(r.serviceRevenue,9);});
+test('explicit manual money remains authoritative and invalid subtotals are cleared',()=>{const r=editWeeklyRecord(row,{...row,flat:20,profit:123},cfg,{});assert.equal(r.profit,123);assert.equal(r.flatProfit,null);});
+test('editing money alone retains exact dated cross-month source',()=>{const r={...row,weeklySegments:[{week:row.week,date:'2026-11-30'},{week:row.week,date:'2026-12-01'}]};assert.equal(editWeeklyRecord(r,{profit:20},cfg,{}).weeklySegments.length,2);assert.throws(()=>editWeeklyRecord(r,{flat:20},cfg,{}),/跨月/);});
+test('null money stays unknown and following-week comparison updates',()=>{const stations=[{name:'A',records:[row,{...row,week:'2026年12月3周',charge:80,flat:50,serviceRevenue:null,profit:null}]}];const r=linkRecordMetrics(stations)[0].records;assert.equal(r[1].chargeChange,1);assert.equal(r[1].servicePerKwh,null);assert.equal(r[1].electricityProfitPerKwh,null);});
+test('analysis includes current financial result and exact-week evidence only',()=>{const text=weeklyDiagnosis({name:'A',records:[row,{...row,week:'2026年12月3周',charge:50,flat:20}]},'2026年12月3周',{weatherByWeekJson:JSON.stringify({'2026年12月2周':'OLD','2026年12月3周':'小雨'})});assert.match(text,/本周电量50度/);assert.match(text,/小雨/);assert.doesNotMatch(text,/OLD/);assert.match(text,/缺少当周/);});
