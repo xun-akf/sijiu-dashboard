@@ -1695,6 +1695,36 @@ function MoneyMixComparison({
     </div>
   );
 }
+function useAnalysisMembers() {
+  const [data, setData] = useState<Members>();
+  useEffect(() => {
+    let active = true;
+    const refresh = () => { void dashboardClient.from("dashboard_state").select("value").eq("key", "member_repeat_published").maybeSingle().then(({data,error}) => {
+      if(active && !error) setData(data?.value as Members);
+    }); };
+    refresh();
+    window.addEventListener("dashboard-state-changed", refresh);
+    return () => {active=false; window.removeEventListener("dashboard-state-changed", refresh);};
+  }, []);
+  return data;
+}
+function AnalysisPoints({ text }: {text:string}) {
+  const sentences=text.split(/[。\n]+/).map(s=>s.trim()).filter(Boolean);
+  const reason=sentences.find(s=>s.startsWith("主要原因："));
+  const summary=sentences.find(s=>!s.startsWith("主要原因：")) || "";
+  const action=[...sentences].reverse().find(s=>/^(建议|保持|优先|先|仅对|重点|跟踪|核对|拆分)/.test(s));
+  const supporting=sentences.filter(s=>s!==summary && s!==reason && s!==action);
+  return <div className="analysis-points" style={{fontSize:"inherit",lineHeight:1.75}}>
+    <ul style={{margin:"10px 0",paddingLeft:18,display:"grid",gap:8}}>
+      {summary && <li><strong>经营变化：</strong>{summary}。</li>}
+      {reason && <li><strong>主要原因：</strong>{reason.replace(/^主要原因：/,"")}。</li>}
+      {action && <li><strong>建议动作：</strong>{action}。</li>}
+    </ul>
+    {supporting.length>0 && <details><summary style={{cursor:"pointer",color:"#93b7a9",fontSize:"0.9em"}}>展开数据依据（{supporting.length}项）</summary>
+      <ul style={{paddingLeft:18,margin:"8px 0"}}>{supporting.map((s,i)=><li key={i} style={{marginBottom:6}}>{s}。</li>)}</ul>
+    </details>}
+  </div>;
+}
 function StationAnalysis({
   wi,
   sn,
@@ -1708,6 +1738,7 @@ function StationAnalysis({
   setSn: (v: string) => void;
   onRecordSave: (station: string, week: string, patch: Partial<R>, deferSave?: boolean) => Promise<S[]>;
 }) {
+  const analysisMembers = useAnalysisMembers();
   const { cfg, update, save, reset } = useConfigs(),
     isAll = sn === "全部场站",
     selected = stations.find((s) => s.name === sn) || stations[0],
@@ -2019,7 +2050,7 @@ function StationAnalysis({
         </Panel>
       </div>
       {!isAll && r && <Panel title="当周运营分析" sub={displayWeek(r.week)}>
-        <p>{stationAnalysis(selected, r.week, c)}</p>
+        <AnalysisPoints text={conciseStationDiagnosis(selected, r.week, c, analysisMembers)} />
       </Panel>}
       <StationHistoryTable station={chosen} onRecordSave={onRecordSave} aggregate={isAll} />
       {!isAll && <div id="station-competitor-detail"><StationCompetitorSection station={selected} week={selectedWeek} editing={editing} cfg={c} update={update} startEditing={() => { if (!editing) { setOriginalCompetitors(c.competitorsJson); setOriginalCompetitorHistory(c.competitorsByWeekJson); setEditing(true); } }} /></div>}
@@ -2027,16 +2058,7 @@ function StationAnalysis({
   );
 }
 function Business({ wi, sn, onStationSelect }: { wi: number; sn: string; onStationSelect:(name:string)=>void }) {
-  const [analysisMembers, setAnalysisMembers] = useState<Members>();
-  useEffect(() => {
-    let active = true;
-    const refresh = () => { void dashboardClient.from("dashboard_state").select("value").eq("key", "member_repeat_published").maybeSingle().then(({data,error}) => {
-      if(active && !error) setAnalysisMembers(data?.value as Members);
-    }); };
-    refresh();
-    window.addEventListener("dashboard-state-changed", refresh);
-    return () => {active=false; window.removeEventListener("dashboard-state-changed", refresh);};
-  }, []);
+  const analysisMembers = useAnalysisMembers();
   const week = allWeeks()[wi],
     [analysisView, setAnalysisView] = useState<"contribution" | "diagnosis">("contribution"),
     [diagnosisMode, setDiagnosisMode] = useState<"fast" | "slow" | "mixed" | "unknown" | null>(null),
@@ -2098,13 +2120,13 @@ function Business({ wi, sn, onStationSelect }: { wi: number; sn: string; onStati
       editing = editingStation === name;
     return (
       <div className="analysis-view">
-        <p
+        {editing ? <p
           key={`${name}-${week}-${editing ? "editing" : "view"}`}
           ref={editing ? editorRef : undefined}
           contentEditable={editing && canEdit}
           suppressContentEditableWarning
           aria-label={`${name}运营分析`}
-        >{value || "暂未填写运营分析"}</p>
+        >{value || "暂未填写运营分析"}</p> : <AnalysisPoints text={value || "暂未填写运营分析"} />}
         {canEdit && <div className="analysis-actions">
           {editing ? <>
             <button className="ghost" disabled={saving} onClick={() => setEditingStation(null)}>取消</button>
@@ -5013,4 +5035,5 @@ function StationTable({
     </>
   );
 }
+
 
