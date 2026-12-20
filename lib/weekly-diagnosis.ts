@@ -10,7 +10,7 @@ export function weeklyDiagnosis(station:{name:string;records:Row[]},week:string,
  const ordered=[...station.records].sort((a,b)=>{const key=(s:string)=>{const m=s.match(/(\d{4})年(\d+)月(?:第)?(\d+)周/);return m?+m[1]*1000 + +m[2]*10 + +m[3]:0;};return key(a.week)-key(b.week);});
  const i=ordered.findIndex(r=>r.week===week),r=ordered[i],p=ordered[i-1];
  if(!r)return "本周尚无经营数据，待导入后分析。";
- const lead="本周电量"+n(r.charge||0)+"度"+(p?.charge? "，环比"+(Number(r.charge)>=p.charge?"增长":"下降")+Math.abs(Number(pct(r.charge||0,p.charge)?.replace("%",""))).toFixed(1)+"%":"，缺少可比上周")+
+ const lead="本周电量"+n(r.charge||0)+"度"+(p?.charge? "，环比"+(Number(r.charge)>=p.charge?"增长":"下降")+Math.abs(Number(pct(r.charge||0,p.charge)?.replace("%",""))).toFixed(1)+"%":"")+
  (r.profit==null?"，毛利待核算。":p?.profit!=null?"，毛利"+(r.profit>=p.profit?"增加":"减少")+n(Math.abs(r.profit-p.profit))+"元（"+(pct(r.profit,p.profit)||"上周基数不可比")+"）。":"，毛利"+n(r.profit)+"元。");
  const parts:string[]=[];
  const keys=["peak","high","flat","valley"] as const,labels={peak:"尖",high:"峰",flat:"平",valley:"谷"};
@@ -21,9 +21,9 @@ export function weeklyDiagnosis(station:{name:string;records:Row[]},week:string,
  parts.push("有效订单由"+before.orders+"笔变为"+now.orders+"笔"+(sameScale?"；复购会员电量贡献率由"+(before.energy!*100).toFixed(1)+"%变为"+(now.energy!*100).toFixed(1)+"%":"")+
  (now.repeat!=null && before.repeat!=null?"；会员复购率由"+(before.repeat*100).toFixed(1)+"%变为"+(now.repeat*100).toFixed(1)+"%":"")+"。");
  if(p?.charge && r.charge && now.orders && before.orders && now.coverage===1 && before.coverage===1)parts.push("每笔电量由"+(p.charge/before.orders).toFixed(1)+"度变为"+(r.charge/now.orders).toFixed(1)+"度。");
- }else parts.push("本周或上周订单、复购明细缺失，暂不能判断客群变化；废弃订单原因需另核验。");
+ }
  const weather=parse<Record<string,string>>(cfg.weatherByWeekJson,{} )[week],event=parse<Record<string,string>>(cfg.eventByWeekJson,{})[week];
- if(weather)parts.push("当周天气："+weather+"；需结合分时与订单变化核验影响。");
+ if(weather)parts.push("当周天气："+weather+"。");
  if(event)parts.push("当周事件："+event+"。");
  const history=parse<Record<string,Array<{name:string;distance?:string;total?:Record<string,string>;[key:string]:unknown}>>>(cfg.competitorsByWeekJson,{});
  // Only exact-week competitor observations support a current pricing judgment.
@@ -32,11 +32,29 @@ export function weeklyDiagnosis(station:{name:string;records:Row[]},week:string,
  const prices=resolveWeeklyPrice(imported?JSON.stringify(imported):String(cfg.externalPricesJson||""),week);
  const gaps=prices?keys.flatMap(k=>{const own=Number(prices[k]);const vals=competitors.map(c=>({name:c.name,v:Number((c.total||c)[k])})).filter(c=>c.v>0);const low=vals.sort((a,b)=>a.v-b.v)[0];return own>0&&low?[{k,d:own-low.v,own,low}]:[];}):[];
  if(gaps.length){const g=gaps.sort((a,b)=>b.d-a.d)[0];parts.push("当周"+labels[g.k]+"段价格"+g.own.toFixed(3)+"元/度，"+(g.d>0?"高于":"低于")+g.low.name+Math.abs(g.d).toFixed(3)+"元/度。");}
- else parts.push("缺少当周可核对的竞站价格，调价空间待核验。");
+
  const yieldNow=r.charge&&r.profit!=null?r.profit/r.charge:null,yieldPrev=p?.charge&&p.profit!=null?p.profit/p.charge:null;
- if(yieldNow!=null&&yieldPrev!=null)parts.push("单度毛利由"+yieldPrev.toFixed(3)+"元变为"+yieldNow.toFixed(3)+"元。");
+ if(yieldNow!=null&&yieldPrev!=null&&Math.abs(yieldNow-yieldPrev)>=0.001)parts.push("单度毛利由"+yieldPrev.toFixed(3)+"元变为"+yieldNow.toFixed(3)+"元。");
  if(r.charge && Number(r.guns)>0)parts.push("单枪日均"+(r.charge/(Number(r.guns)*7)).toFixed(1)+"度。");
  if(now?.orders && now.orders<10)parts.push("本周仅"+now.orders+"笔有效订单，环比受低基数影响较大。");
- const action=!r.charge?"优先核查设备在线、供电和数据漏传，确认恢复后再评估价格。":gaps.some(g=>g.d>0.02)&&p?.charge&&r.charge<p.charge?"优先核验高价时段的流失订单，测算服务费让利后的单度毛利，再决定是否调价。":yieldNow!=null&&yieldPrev!=null&&yieldNow<yieldPrev-0.0005?"优先核查活动让利与分时结构，明确增量是否覆盖单度收益下降。":"建议维持现价，跟踪主要变化时段的订单与复购，验证需求持续性。";
- return lead+parts.join("")+action;
+
+ const volumeChange=p?.charge?Number(r.charge)/p.charge-1:null;
+ const profitChange=p?.profit && r.profit!=null?r.profit/p.profit-1:null;
+ const orderChange=now && before?.orders?now.orders/before.orders-1:null;
+ const repeatChange=now?.repeat!=null&&before?.repeat!=null?now.repeat-before.repeat:null;
+ const dominant=changes[0],label=labels[dominant.k];
+ const lowUse=r.charge && r.guns?r.charge/(r.guns*7):null;
+ let judgment="",action="";
+ if(!r.charge){judgment=p?.charge?"本站由有量转为零电量，先按停运或数据异常排查。":"本站本周无充电交易。";action="先确认供电、设备在线及订单上传状态，再安排恢复运营。";}
+ else if(now?.orders && now.orders<10){judgment="订单样本较少，本周波动不足以说明需求趋势。";action="先观察连续两周订单转化，优先提升点位曝光与到站指引，避免仅凭本周涨跌调价。";}
+ else if(volumeChange!=null&&volumeChange>0&&profitChange!=null&&profitChange<0){judgment="电量增长但毛利下降，增量未抵消单度收益收窄。";action="拆分活动让利与购电成本变化，先收紧低贡献时段的优惠，保留能带来有效毛利的订单。";}
+ else if(volumeChange!=null&&volumeChange<0&&orderChange!=null&&orderChange>=0){judgment="订单未减少但电量下降，变化主要来自单笔充电量收缩。";action="重点看"+label+"段订单时长与大电量订单占比，优先恢复深度充电需求，暂不全面降价。";}
+ else if(volumeChange!=null&&volumeChange<0&&gaps.some(g=>g.k===dominant.k&&g.d>0.02)){judgment=label+"段减量同时存在同段价格劣势，具备局部试价的条件，仍需验证实际转化。";action="仅对"+label+"段测算服务费调整，试行一周后比较电量增量与毛利变化。";}
+ else if(volumeChange!=null&&volumeChange<0&&repeatChange!=null&&repeatChange<-.03){judgment="电量回落伴随复购率下降，固定客群稳定性转弱。";action="优先回访流失会员，检查常用时段设备和支付体验，再考虑定向复购优惠。";}
+ else if(volumeChange!=null&&volumeChange>0&&orderChange!=null&&orderChange>volumeChange+.03){judgment="订单增幅高于电量增幅，增长更偏向小电量订单。";action="跟踪新客下一周留存，保留当前获客入口，按复购与单笔电量评估活动质量。";}
+ else if(volumeChange!=null&&volumeChange>0&&profitChange!=null&&profitChange>volumeChange+.03){judgment="毛利增幅高于电量，增长质量改善。";action="保持当前计费，重点维护"+label+"段设备可用率，延续高贡献时段的订单增长。";}
+ else if(lowUse!=null&&lowUse<20){judgment="单枪日均电量偏低，当前核心问题是设备利用率。";action="先核查站点曝光、入口指引和停车便利性，按新增有效订单评估改善，再决定是否让利。";}
+ else if(volumeChange!=null&&volumeChange<0){judgment="本周主要压力集中在"+label+"段，需优先恢复该时段电量。";action="核对"+label+"段设备停机与订单变化，优先解决已确认的运营问题，再复盘价格。";}
+ else {judgment="本周增量主要来自"+label+"段"+(repeatChange!=null&&repeatChange>.03?"，复购改善也支持客群稳定性提升":"")+"。";action="保持现有计费，优先保障"+label+"段接待能力，以后续订单和单度毛利检验增长能否延续。";}
+ return lead+judgment+parts.join("")+action;
 }
