@@ -1,5 +1,5 @@
 "use client";
-import { weeklyDiagnosis, type Members } from "@/lib/weekly-diagnosis";
+import { weeklyDiagnosis, withMainReason, type Members } from "@/lib/weekly-diagnosis";
 import { editWeeklyRecord, linkRecordMetrics } from "@/lib/record-linkage";
 import "./diagnosis.css";
 import "./charging-mode.css";
@@ -2791,10 +2791,10 @@ function manualAnalysis(config: StationConfig, week: string): string | undefined
     ? entries[week] as string : undefined;
 }
 function stationAnalysis(station: S, week: string, config: StationConfig): string {
-  return manualAnalysis(config, week) ?? generateStationAnalysis(station, week, config);
+  return withMainReason(manualAnalysis(config, week), generateStationAnalysis(station, week, config));
 }
 function conciseStationDiagnosis(station: S, week: string, config: StationConfig, members?: Members): string {
-  return manualAnalysis(config, week) ?? generateStationAnalysis(station, week, config, members);
+  return withMainReason(manualAnalysis(config, week), generateStationAnalysis(station, week, config, members));
 }
 function withManualAnalysis(config: StationConfig, week: string, text: string): StationConfig {
   return { ...config, analysisByWeekJson: JSON.stringify({

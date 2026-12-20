@@ -56,5 +56,13 @@ export function weeklyDiagnosis(station:{name:string;records:Row[]},week:string,
  else if(lowUse!=null&&lowUse<20){judgment="单枪日均电量偏低，当前核心问题是设备利用率。";action="先核查站点曝光、入口指引和停车便利性，按新增有效订单评估改善，再决定是否让利。";}
  else if(volumeChange!=null&&volumeChange<0){judgment="本周主要压力集中在"+label+"段，需优先恢复该时段电量。";action="核对"+label+"段设备停机与订单变化，优先解决已确认的运营问题，再复盘价格。";}
  else {judgment="本周增量主要来自"+label+"段"+(repeatChange!=null&&repeatChange>.03?"，复购改善也支持客群稳定性提升":"")+"。";action="保持现有计费，优先保障"+label+"段接待能力，以后续订单和单度毛利检验增长能否延续。";}
- return lead+judgment+parts.join("")+action;
+ return lead+"主要原因："+judgment+parts.join("")+action;
+}
+
+/** Keep an existing editorial analysis verbatim and append only its current driver. */
+export function withMainReason(existing:string|undefined, generated:string):string {
+ if(existing===undefined)return generated;
+ if(existing.includes("主要原因"))return existing;
+ const reason=generated.match(/主要原因：([^。]+。)/)?.[0];
+ return reason?existing+"\n"+reason:existing;
 }
