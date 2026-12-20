@@ -3347,21 +3347,24 @@ function Config({
       try {
         const charge = num(dataDraft.peak) + num(dataDraft.high) + num(dataDraft.flat) + num(dataDraft.valley);
         const metrics = calculateOperatingMetrics({ ...editableRecord, ...dataDraft, weeklySegments: undefined, week: dataWeek, charge }, stationCfg, monthly);
+        const energyChanged = (["peak", "high", "flat", "valley"] as const).some(key => dataDraft[key] !== editableRecord?.[key]);
+        const manualService = dataDraft.serviceRevenue !== editableRecord?.serviceRevenue;
+        const manualProfit = dataDraft.profit !== editableRecord?.profit;
         const merged = await onRecordSave(dataStation, dataWeek, {
           ...dataDraft, charge,
-          peakServiceRevenue: editableRecord?.peakServiceRevenue ?? metrics.periodService.peak,
-          highServiceRevenue: editableRecord?.highServiceRevenue ?? metrics.periodService.high,
-          flatServiceRevenue: editableRecord?.flatServiceRevenue ?? metrics.periodService.flat,
-          valleyServiceRevenue: editableRecord?.valleyServiceRevenue ?? metrics.periodService.valley,
-          peakProfit: editableRecord?.peakProfit ?? metrics.periodProfit.peak,
-          highProfit: editableRecord?.highProfit ?? metrics.periodProfit.high,
-          flatProfit: editableRecord?.flatProfit ?? metrics.periodProfit.flat,
-          valleyProfit: editableRecord?.valleyProfit ?? metrics.periodProfit.valley,
-          electricityRevenue: editableRecord?.electricityRevenue ?? metrics.electricityRevenue,
-          serviceRevenue: dataDraft.serviceRevenue ?? editableRecord?.serviceRevenue ?? metrics.serviceRevenue,
-          profit: dataDraft.profit ?? editableRecord?.profit ?? metrics.profit,
-          servicePerKwh: editableRecord?.servicePerKwh ?? metrics.servicePerKwh,
-          electricityProfitPerKwh: editableRecord?.electricityProfitPerKwh ?? metrics.electricityProfitPerKwh,
+          peakServiceRevenue: energyChanged ? metrics.periodService.peak : editableRecord?.peakServiceRevenue ?? metrics.periodService.peak,
+          highServiceRevenue: energyChanged ? metrics.periodService.high : editableRecord?.highServiceRevenue ?? metrics.periodService.high,
+          flatServiceRevenue: energyChanged ? metrics.periodService.flat : editableRecord?.flatServiceRevenue ?? metrics.periodService.flat,
+          valleyServiceRevenue: energyChanged ? metrics.periodService.valley : editableRecord?.valleyServiceRevenue ?? metrics.periodService.valley,
+          peakProfit: energyChanged ? metrics.periodProfit.peak : editableRecord?.peakProfit ?? metrics.periodProfit.peak,
+          highProfit: energyChanged ? metrics.periodProfit.high : editableRecord?.highProfit ?? metrics.periodProfit.high,
+          flatProfit: energyChanged ? metrics.periodProfit.flat : editableRecord?.flatProfit ?? metrics.periodProfit.flat,
+          valleyProfit: energyChanged ? metrics.periodProfit.valley : editableRecord?.valleyProfit ?? metrics.periodProfit.valley,
+          electricityRevenue: energyChanged ? metrics.electricityRevenue : editableRecord?.electricityRevenue ?? metrics.electricityRevenue,
+          serviceRevenue: manualService ? dataDraft.serviceRevenue : energyChanged ? metrics.serviceRevenue : editableRecord?.serviceRevenue,
+          profit: manualProfit ? dataDraft.profit : energyChanged ? metrics.profit : editableRecord?.profit,
+          servicePerKwh: energyChanged ? metrics.servicePerKwh : editableRecord?.servicePerKwh ?? metrics.servicePerKwh,
+          electricityProfitPerKwh: energyChanged ? metrics.electricityProfitPerKwh : editableRecord?.electricityProfitPerKwh ?? metrics.electricityProfitPerKwh,
         }, true);
         const latestWeek = [...new Set(merged.flatMap((station) => station.records.map((item) => item.week)))]
           .sort((left, right) => weekOrderValue(left) - weekOrderValue(right)).at(-1) || dataWeek;
