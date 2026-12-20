@@ -1709,11 +1709,7 @@ function useAnalysisMembers() {
   return data;
 }
 function AnalysisPoints({ text }: {text:string}) {
-  const sentences=text.split(/[。\n]+/).map(s=>s.trim()).filter(Boolean);
-  const reason=sentences.find(s=>s.startsWith("主要原因："));
-  const summary=sentences.find(s=>!s.startsWith("主要原因：")) || "";
-  const action=[...sentences].reverse().find(s=>/^(建议|保持|优先|先|仅对|重点|跟踪|核对|拆分)/.test(s));
-  return <p>{[summary, reason?.replace(/^主要原因：/,""), action].filter(Boolean).map(s=>s+"。").join("")}</p>;
+  return <p>{text}</p>;
 }
 function StationAnalysis({
   wi,
