@@ -15,7 +15,7 @@ export function weeklyDiagnosis(station:{name:string;records:Row[]},week:string,
  const parts:string[]=[];
  const keys=["peak","high","flat","valley"] as const,labels={peak:"尖",high:"峰",flat:"平",valley:"谷"};
  const changes=keys.map(k=>({k,delta:Number(r[k]||0)-Number(p?.[k]||0)})).sort((a,b)=>Math.abs(b.delta)-Math.abs(a.delta));
- if(p && changes[0].delta){const {k,delta}=changes[0];parts.push(labels[k]+"段"+(delta>0?"增加":"减少")+n(Math.abs(delta))+"度，是主要"+(delta>0?"增量":"减量")+"时段"+(r.charge?"；本周占总电量"+(Number(r[k]||0)/r.charge*100).toFixed(1)+"%。":"。"));}
+ if(p && changes[0].delta){const {k,delta}=changes[0];parts.push(labels[k]+"段"+(delta>0?"增加":"减少")+n(Math.abs(delta))+"度，是主要"+(delta>0?"增量":"减量")+"时段"+(r.charge?"；"+labels[k]+"段电量占本站本周总电量的"+(Number(r[k]||0)/r.charge*100).toFixed(1)+"%。":"。"));}
  const scope=members?.scopes?.[station.name]?.modes.all,now=scope?.[week],before=p?scope?.[p.week]:undefined;
  if(now && before){const sameScale=r.charge && p?.charge && now.energy!=null && before.energy!=null && now.energy>0 && before.energy>0;
  parts.push("有效订单由"+before.orders+"笔变为"+now.orders+"笔"+(sameScale?"；复购会员电量贡献率由"+(before.energy!*100).toFixed(1)+"%变为"+(now.energy!*100).toFixed(1)+"%":"")+
