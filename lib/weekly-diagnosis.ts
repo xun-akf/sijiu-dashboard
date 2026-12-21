@@ -61,10 +61,7 @@ export function weeklyDiagnosis(station:{name:string;records:Row[]},week:string,
 
 /** Keep an existing editorial analysis verbatim and append only its current driver. */
 export function withMainReason(existing:string|undefined, generated:string):string {
- if(existing===undefined)return generated;
-
- const reason=generated.match(/主要原因：([^。]+。)/)?.[0];
- return reason?existing.replace(/(?:\\n)?主要原因[：:][^。]*。?/g,"").trim()+"\n"+reason:existing;
+  return existing !== undefined ? existing : generated;
 }
 
 /** Explain observed demand drivers, with explicit uncertainty for contextual links. */
