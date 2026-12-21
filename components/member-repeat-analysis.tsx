@@ -30,12 +30,14 @@ export function MemberRepeatAnalysis({ week, previousWeek, operator, station, al
   const [mode, setMode] = useState<Mode>("all");
   const [modeMenuOpen, setModeMenuOpen] = useState(false);
   const [data, setData] = useState<RepeatData | null>(null);
+  const [loadError, setLoadError] = useState(false);
+  const [loading, setLoading] = useState(true);
   useEffect(() => { setMode("all"); setModeMenuOpen(false); }, [station, operator, week]);
   useEffect(() => {
     let active = true;
     const refresh = () => { void dashboardClient.from("dashboard_state").select("value")
       .eq("key", "member_repeat_published").maybeSingle().then(({ data, error }) => {
-        if (active && !error) setData(data?.value as RepeatData ?? null);
+        if (active) { setLoading(false); setLoadError(Boolean(error)); if (!error) setData(data?.value as RepeatData ?? null); }
       }); };
     refresh();
     window.addEventListener("dashboard-state-changed", refresh);
@@ -53,9 +55,8 @@ export function MemberRepeatAnalysis({ week, previousWeek, operator, station, al
   const hasData = current?.repeat != null || current?.returning != null || current?.energy != null;
 
   return <details className="member-repeat-card kpi">
-    <summary><span>会员复购{mode === "all" ? "" : mode === "fast" ? "（快充）" : "（慢充）"} <strong className={current?.repeat == null ? "member-repeat-unavailable" : undefined}>{current?.repeat == null ? "暂无数据" : percent(current.repeat)}</strong></span><small>{hasData ? "展开查看留存与电量贡献 ▾" : "查看数据状态 ▾"}</small></summary>
+    <summary><span>会员复购{mode === "all" ? "" : mode === "fast" ? "（快充）" : "（慢充）"} <strong className={current?.repeat == null ? "member-repeat-unavailable" : undefined}>{current?.repeat == null ? (loading ? "加载中…" : loadError ? "读取失败" : "暂无数据") : percent(current.repeat)}</strong></span><small>{hasData ? "展开查看留存与电量贡献 ▾" : "查看数据状态 ▾"}</small></summary>
     <div className="member-repeat-detail">
-    {hasData ? <>
     <div className="member-repeat-mode-picker" onKeyDown={(event) => { if (event.key === "Escape") setModeMenuOpen(false); }}>
       <span>充电模式</span><button type="button" aria-label="选择充电模式" aria-expanded={modeMenuOpen} aria-haspopup="listbox" onClick={() => setModeMenuOpen(!modeMenuOpen)}>
         {mode === "all" ? "全部" : mode === "fast" ? "快充" : "慢充"}<span aria-hidden="true">⌄</span>
@@ -65,6 +66,7 @@ export function MemberRepeatAnalysis({ week, previousWeek, operator, station, al
           <button key={value} type="button" role="option" aria-selected={mode === value} onClick={() => { setMode(value); setModeMenuOpen(false); }}>{label}</button>)}
       </div>}
     </div>
+    {hasData ? <>
     <table style={{ width: "100%", textAlign: "left", marginBlock: "0.75rem" }}>
       <thead><tr><th>指标</th><th>本周</th><th>上周</th><th>环比</th></tr></thead>
       <tbody>{definitions.map(([key, label, formula]) => {
@@ -74,7 +76,7 @@ export function MemberRepeatAnalysis({ week, previousWeek, operator, station, al
           <td>{delta == null ? "暂无数据" : `${delta > 0 ? "+" : ""}${delta.toFixed(2)} 个百分点`}</td></tr>;
       })}</tbody>
     </table>
-    </> : <p className="member-repeat-empty">该周暂无会员订单数据</p>}
+    </> : <p className="member-repeat-empty">{loadError ? "会员数据读取失败，请点击页面刷新重试" : current?.orders === 0 ? "该周所选模式无有效订单，无法计算复购率" : current?.members === 0 ? "该周订单无可识别会员，无法计算复购率" : "该周所选范围暂无会员明细"}</p>}
     </div>
   </details>;
 }
