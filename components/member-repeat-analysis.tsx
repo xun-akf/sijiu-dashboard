@@ -30,6 +30,7 @@ export function MemberRepeatAnalysis({ week, previousWeek, operator, station, al
   const [mode, setMode] = useState<Mode>("all");
   const [modeMenuOpen, setModeMenuOpen] = useState(false);
   const [data, setData] = useState<RepeatData | null>(null);
+  useEffect(() => { setMode("all"); setModeMenuOpen(false); }, [station, operator, week]);
   useEffect(() => {
     let active = true;
     const refresh = () => { void dashboardClient.from("dashboard_state").select("value")
@@ -38,7 +39,9 @@ export function MemberRepeatAnalysis({ week, previousWeek, operator, station, al
       }); };
     refresh();
     window.addEventListener("dashboard-state-changed", refresh);
-    return () => { active = false; window.removeEventListener("dashboard-state-changed", refresh); };
+    window.addEventListener("dashboard-refresh-requested", refresh);
+    window.addEventListener("dashboard-remote-configs", refresh);
+    return () => { active = false; window.removeEventListener("dashboard-state-changed", refresh); window.removeEventListener("dashboard-refresh-requested", refresh); window.removeEventListener("dashboard-remote-configs", refresh); };
   }, []);
   const scope = data?.scopes[station === "全部场站" ? operator : station];
   const relevant = new Set(allowedNames.filter((name) => data?.stations.includes(name)));
@@ -50,7 +53,7 @@ export function MemberRepeatAnalysis({ week, previousWeek, operator, station, al
   const hasData = current?.repeat != null || current?.returning != null || current?.energy != null;
 
   return <details className="member-repeat-card kpi">
-    <summary><span>会员复购 <strong className={current?.repeat == null ? "member-repeat-unavailable" : undefined}>{current?.repeat == null ? "暂无数据" : percent(current.repeat)}</strong></span><small>{hasData ? "展开查看留存与电量贡献 ▾" : "查看数据状态 ▾"}</small></summary>
+    <summary><span>会员复购{mode === "all" ? "" : mode === "fast" ? "（快充）" : "（慢充）"} <strong className={current?.repeat == null ? "member-repeat-unavailable" : undefined}>{current?.repeat == null ? "暂无数据" : percent(current.repeat)}</strong></span><small>{hasData ? "展开查看留存与电量贡献 ▾" : "查看数据状态 ▾"}</small></summary>
     <div className="member-repeat-detail">
     {hasData ? <>
     <div className="member-repeat-mode-picker" onKeyDown={(event) => { if (event.key === "Escape") setModeMenuOpen(false); }}>

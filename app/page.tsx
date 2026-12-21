@@ -1965,7 +1965,7 @@ function StationAnalysis({
           value={r && Number(c.guns) > 0 ? `${(num(r.charge) / Number(c.guns) / 7).toFixed(2)} kWh` : "待补充枪数"}
           sub={Number(c.guns) > 0 ? `${Number(c.guns)}枪 · 本周7天` : "需配置本站枪数"}
         />}
-        <MemberRepeatAnalysis week={allWeeks()[wi]} previousWeek={allWeeks()[wi - 1]} operator={operatorFilter} station={sn} allowedNames={stations.map(({name}) => name)} />
+        <MemberRepeatAnalysis key={selected.name} week={r?.week || selectedWeek} previousWeek={allWeeks()[allWeeks().indexOf(r?.week || selectedWeek) - 1]} operator={operatorFilter} station={isAll ? "全部场站" : selected.name} allowedNames={stations.map(({name}) => name)} />
         <Kpi
           icon={<CircleDollarSign />}
           label="每度服务费"
