@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { dashboardClient } from "@/lib/dashboard-browser";
+import { cachedMemberRepeatData, loadMemberRepeatData } from "@/lib/member-repeat-data";
 
 type Mode = "all" | "fast" | "slow";
 type Metrics = {
@@ -29,16 +29,15 @@ export function MemberRepeatAnalysis({ week, previousWeek, operator, station, al
 }) {
   const [mode, setMode] = useState<Mode>("all");
   const [modeMenuOpen, setModeMenuOpen] = useState(false);
-  const [data, setData] = useState<RepeatData | null>(null);
+  const [data, setData] = useState<RepeatData | null>(() => cachedMemberRepeatData() ?? null);
   const [loadError, setLoadError] = useState(false);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(() => cachedMemberRepeatData() === undefined);
   useEffect(() => { setMode("all"); setModeMenuOpen(false); }, [station, operator, week]);
   useEffect(() => {
     let active = true;
-    const refresh = () => { void dashboardClient.from("dashboard_state").select("value")
-      .eq("key", "member_repeat_published").maybeSingle().then(({ data, error }) => {
-        if (active) { setLoading(false); setLoadError(Boolean(error)); if (!error) setData(data?.value as RepeatData ?? null); }
-      }); };
+    const refresh = () => { void loadMemberRepeatData().then(value => {
+      if (active) { setData(value); setLoadError(false); setLoading(false); }
+    }).catch(() => { if (active) { setLoadError(true); setLoading(false); } }); };
     refresh();
     window.addEventListener("dashboard-state-changed", refresh);
     window.addEventListener("dashboard-refresh-requested", refresh);

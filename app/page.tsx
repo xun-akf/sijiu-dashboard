@@ -1,4 +1,5 @@
 "use client";
+import { cachedMemberRepeatData, loadMemberRepeatData } from "@/lib/member-repeat-data";
 import { weeklyDiagnosis, withMainReason, type Members } from "@/lib/weekly-diagnosis";
 import { editWeeklyRecord, linkRecordMetrics } from "@/lib/record-linkage";
 import "./diagnosis.css";
@@ -1696,12 +1697,12 @@ function MoneyMixComparison({
   );
 }
 function useAnalysisMembers() {
-  const [data, setData] = useState<Members>();
+  const [data, setData] = useState<Members | undefined>(() => cachedMemberRepeatData() ?? undefined);
   useEffect(() => {
     let active = true;
-    const refresh = () => { void dashboardClient.from("dashboard_state").select("value").eq("key", "member_repeat_published").maybeSingle().then(({data,error}) => {
-      if(active && !error) setData(data?.value as Members);
-    }); };
+    const refresh = () => { void loadMemberRepeatData().then(value => {
+      if (active) setData(value ?? undefined);
+    }).catch(() => {}); };
     refresh();
     window.addEventListener("dashboard-state-changed", refresh);
     return () => {active=false; window.removeEventListener("dashboard-state-changed", refresh);};
