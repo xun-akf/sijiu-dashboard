@@ -64,7 +64,7 @@ import { chartScale, visibleTrendCount } from "@/lib/chart-presentation.mjs";
 import { comparableProfitTotals, comparableMetricTotals, metricChange } from "@/lib/comparable-profit";
 // Keep overview and trend profit comparisons on the same filtered, common-basis period.
 
-import { dashboardFetch, siteUrl } from "@/lib/dashboard-browser";
+import { dashboardFetch, siteUrl, registerAnalysisBuilder } from "@/lib/dashboard-browser";
 const isHistoricalActualWeek = (week: string) => weekOrderValue(week) <= weekOrderValue("2026年9月2周");
 type R = {
   week: string;
@@ -340,8 +340,7 @@ function useConfigs() {
   const save = async (nextCfg: Record<string, StationConfig> = cfg, stationData?: S[]) => {
     if (!loaded) throw new Error("价格成本配置仍在加载，请稍后再保存，避免覆盖现有配置");
     await saveDashboardPatch({ configs: nextCfg, ...(stationData ? { stationData } : {}) });
-    savedConfig.current = nextCfg;
-    setCfg(nextCfg);
+    // The verified snapshot already supplied the final configs to all subscribers.
     return true;
   };
   const reset = () => setCfg(savedConfig.current);
@@ -387,7 +386,7 @@ async function saveManualStationAnalysis(station: string, week: string, analysis
     ...shared.configs, [station]: withManualAnalysis(config, week, analysis),
   };
   await saveDashboardPatch({ configs: updatedConfigs });
-  window.dispatchEvent(new CustomEvent("dashboard-remote-configs", { detail: updatedConfigs }));
+
   window.dispatchEvent(new Event("dashboard-state-changed"));
 }
 type CoreImportField = "station" | "period" | "peak" | "high" | "flat" | "valley" | "charge";
@@ -803,6 +802,22 @@ export default function Home() {
   }, []);
   useEffect(() => {
     if (!accessRole) return;
+    let revision = 0;
+    const applyVerified = (event: Event) => {
+      revision++;
+      const {stationData, configs} = (event as CustomEvent).detail;
+      lastLoadedData.current = JSON.stringify(stationData);
+      lastLoadedSharedConfigs.current = JSON.stringify(configs);
+      setStationData(stationData);
+      window.dispatchEvent(new CustomEvent("dashboard-remote-configs",{detail:configs}));
+      window.dispatchEvent(new Event("dashboard-state-changed"));
+    };
+    const selectImported = (e: Event) => {
+      const i = (e as CustomEvent<number>).detail;
+      if(i >= 0) setWi(i);
+    };
+    window.addEventListener("dashboard-imported-week",selectImported);
+    window.addEventListener("dashboard-verified", applyVerified);
     let refreshTimer: ReturnType<typeof setTimeout> | null = null;
     let refreshInFlight = false;
     let queuedRefresh = false;
@@ -813,10 +828,12 @@ export default function Home() {
       if (refreshTimer) clearTimeout(refreshTimer);
       refreshTimer = setTimeout(async () => {
         refreshInFlight = true;
+        const started = revision;
         try {
           const response = await dashboardFetch("/api/dashboard-state", { cache: "no-store" });
           if (!response.ok) throw new Error("数据读取失败，请重试");
           const shared = (await response.json()) as { stationData?: S[]; configs?: Record<string, StationConfig>; meta?: AdminMeta } & PartnerBrand;
+          if (started !== revision) return;
           let changed = false;
           if (shared.stationData?.length) {
             const serialized = JSON.stringify(shared.stationData);
@@ -853,6 +870,8 @@ export default function Home() {
     return () => {
       if (refreshTimer) clearTimeout(refreshTimer);
       window.removeEventListener("dashboard-refresh-requested", refreshSharedData);
+      window.removeEventListener("dashboard-imported-week",selectImported);
+      window.removeEventListener("dashboard-verified", applyVerified);
       unsubscribe();
     };
   }, [accessRole]);
@@ -913,7 +932,7 @@ export default function Home() {
       return { ...station, records };
     }));
     if (!deferSave) await saveDashboardPatch({ stationData: merged });
-    setStationData(merged);
+    if (!deferSave) setStationData(merged);
     return merged;
   };
   const logout = async () => {
@@ -2868,6 +2887,7 @@ function generateWeeklyAnalyses(source: S[], week: string, configs: Record<strin
   };
   return next;
 }
+registerAnalysisBuilder((data, configs, week) => generateWeeklyAnalyses(data as S[], week, configs as Record<string,StationConfig>));
 type SuboperatorAccount = {
   slug: string;
   operatorName: string;
@@ -3261,7 +3281,7 @@ function Config({
           nextCfg[match.dashboardName] = { ...current, stationAliasesJson: JSON.stringify([...new Set([...aliases, match.excelName])]) };
         });
         await save(nextCfg, merged);
-        await onImport(preview.parsed, preview.week, true, true);
+        window.dispatchEvent(new CustomEvent("dashboard-imported-week",{detail:[...new Set(merged.flatMap(s=>s.records.map(r=>r.week)))].sort((a,b)=>weekOrderValue(a)-weekOrderValue(b)).indexOf(preview.week)}));
         setPreview(null);
         setAnalysisPreview(null);
         setStatus(`更新成功：${preview.week} · ${merged.length} 个场站，整体及逐站分析已自动生成`);
@@ -3390,7 +3410,7 @@ function Config({
       if (!count) throw new Error("没有匹配且价格完整的场站，价格未保存");
       const repriced = recalculateStationPricesFromWeek(shared.stationData, next, affected, externalPriceImport.week);
       await saveDashboardPatch({ configs: next, stationData: repriced });
-      window.dispatchEvent(new CustomEvent("dashboard-remote-configs", { detail: next }));
+
       window.dispatchEvent(new Event("dashboard-refresh-requested"));
       setExternalPriceImport(null);
       setStatus(`${externalPriceImport.week} 对外电价已更新 ${count} 站；后续未导入的周次沿用本次价格，历史周次不变。请核对后发布更新`);

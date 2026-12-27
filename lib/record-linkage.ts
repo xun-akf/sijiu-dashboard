@@ -15,9 +15,13 @@ export function editWeeklyRecord<T extends RecordValue>(original:T, patch:Partia
     if(!preserveActual && !moneyOnly){
       const m=calculateOperatingMetrics(next,config,monthly);
       if(m.profit==null || m.serviceRevenue==null || m.electricityRevenue==null)throw new Error("该周缺少有效价格或成本，请补齐后保存");
+      const manualAmounts:string[]=[];
       for(const field of ["serviceRevenue","profit"] as const) {
-        next[field]=(patch[field]!==undefined && (patch[field]===null || original[field]===null ? patch[field]!==original[field] : Math.abs(Number(patch[field])-Number(original[field]))>0.00051))?patch[field]:m[field];
+        const manual=(patch[field]!==undefined && (patch[field]===null || original[field]===null ? patch[field]!==original[field] : Math.abs(Number(patch[field])-Number(original[field]))>0.00051));
+        if(manual)manualAmounts.push(field);
+        next[field]=manual?patch[field]:m[field];
       }
+      next.manualAmounts=manualAmounts;
       next.electricityRevenue=m.electricityRevenue;
       for(const key of periods){next[key+"ServiceRevenue"]=m.periodService[key];next[key+"Profit"]=m.periodProfit[key];}
     }

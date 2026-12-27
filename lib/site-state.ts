@@ -1,3 +1,4 @@
+import {checkWeekly,type Builder} from "./weekly-check";
 import { linkRecordMetrics } from "./record-linkage";
 import { recalculateChangedConfigurations, type EnergyRecord, type MetricConfig } from "./operating-metrics";
 import type { AccessRole } from "@/lib/access-control";
@@ -95,16 +96,16 @@ export async function readSharedState(client: AuthenticatedClient, role: AccessR
   return result;
 }
 
-export async function writeSharedState(client: AuthenticatedClient, patch: SharedDashboardState, signal?: AbortSignal | null) {
+export async function writeSharedState(client: AuthenticatedClient, patch: SharedDashboardState, signal?: AbortSignal | null, build?: Builder) {
   const cleanPatch = Object.fromEntries(
     Object.entries(patch).filter(([name, value]) => name in draftKeys && value !== undefined),
   ) as SharedDashboardState;
-  if (cleanPatch.configs) {
+  if (cleanPatch.configs || cleanPatch.stationData) {
     // Saving needs only the previous draft configuration and (when not supplied)
     // its data. Published/legacy snapshots are for recovery, not every write.
     signal?.throwIfAborted();
     const keys = isAcceptanceDashboard ? acceptanceKeys : draftKeys;
-    const readKeys = [keys.configs, ...(cleanPatch.stationData === undefined ? [keys.stationData] : [])];
+    const readKeys = [keys.configs, ...(build || cleanPatch.stationData === undefined ? [keys.stationData] : [])];
     const read = client.from("dashboard_state").select("key,value").in("key", readKeys);
     const {data: draftRows, error: readError} = await (signal ? read.abortSignal(signal) : read);
     if (readError) throw readError;
@@ -118,10 +119,12 @@ export async function writeSharedState(client: AuthenticatedClient, patch: Share
       current.stationData = cleanPatch.stationData ?? recovered.stationData;
     }
     signal?.throwIfAborted();
+    cleanPatch.configs ??= current.configs;
     type Station = {name:string;records:Array<EnergyRecord & Record<string,unknown>>};
     cleanPatch.stationData = recalculateChangedConfigurations(
       (cleanPatch.stationData ?? current.stationData) as Station[],
       current.configs as Record<string,MetricConfig>, cleanPatch.configs as Record<string,MetricConfig>);
+    if(build) Object.assign(cleanPatch,checkWeekly(cleanPatch.stationData as Station[],cleanPatch.configs as Record<string,MetricConfig>,build,draftRows?.find(row=>row.key===keys.stationData)?.value || []));
   }
   if (Array.isArray(cleanPatch.stationData)) cleanPatch.stationData = linkRecordMetrics(cleanPatch.stationData);
   const rows = Object.entries(cleanPatch).map(([name, value]) => ({
@@ -134,7 +137,7 @@ export async function writeSharedState(client: AuthenticatedClient, patch: Share
     const request = client.from("dashboard_state").upsert(rows, { onConflict: "key" });
     const { error } = await (signal ? request.abortSignal(signal) : request);
     if (error) throw error;
-    return;
+    return cleanPatch;
   } catch (error) { writeError = error; }
   // A lost response is not proof of a failed commit. Check this exact write's
   // timestamp using a fresh signal; never submit the payload a second time.
@@ -144,7 +147,7 @@ export async function writeSharedState(client: AuthenticatedClient, patch: Share
     const {data: receipts, error} = await client.from("dashboard_state")
       .select("key,updated_at").in("key", rows.map(row => row.key)).abortSignal(receiptController.signal);
     if (!error && rows.every(row => receipts?.some(receipt => receipt.key === row.key
-      && Date.parse(receipt.updated_at) === Date.parse(row.updated_at)))) return;
+      && Date.parse(receipt.updated_at) === Date.parse(row.updated_at)))) return cleanPatch;
   } catch { /* An unavailable receipt must not be treated as a successful save. */ }
   finally { clearTimeout(receiptTimer); }
   throw writeError;

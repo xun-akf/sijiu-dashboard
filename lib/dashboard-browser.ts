@@ -1,5 +1,8 @@
 "use client";
 
+import { checkWeekly, verifyRows, type Builder } from "./weekly-check";
+let builder: Builder | undefined;
+export function registerAnalysisBuilder(fn:Builder){ builder=fn; }
 import { createClient } from "@supabase/supabase-js";
 import type { AccessRole } from "@/lib/access-control";
 import { isAcceptanceDashboard, publishSharedState, readSharedState, writeSharedState } from "@/lib/site-state";
@@ -137,7 +140,17 @@ export async function dashboardFetch(input: RequestInfo | URL, init?: RequestIni
     try {
       const body = JSON.parse(String(init?.body || "{}"));
       init?.signal?.throwIfAborted();
-      await writeSharedState(dashboardClient, body, init?.signal);
+      const expected=await writeSharedState(dashboardClient, body, init?.signal,builder);
+      pendingStateReads.clear();
+      if(expected?.stationData){
+        const keys=isAcceptanceDashboard?["station_data_pr5_acceptance","configs_pr5_acceptance"]:["station_data_draft","configs_draft"];
+        const {data,error}=await dashboardClient.from("dashboard_state").select("key,value").in("key",keys).abortSignal(AbortSignal.timeout(20000));
+        if(error)throw Error("写入后无法回读，请刷新确认");
+        const actual={stationData:data.find(row=>row.key===keys[0])?.value,configs:data.find(row=>row.key===keys[1])?.value};
+        verifyRows(JSON.parse(JSON.stringify(expected.stationData)),actual.stationData);
+        verifyRows(JSON.parse(JSON.stringify(expected.configs)),actual.configs,"分析及配置");
+        window.dispatchEvent(new CustomEvent("dashboard-verified",{detail:actual}));
+      }
       window.dispatchEvent(new Event("dashboard-refresh-requested"));
       return jsonResponse({ ok: true });
     } catch (error) {
@@ -155,7 +168,23 @@ export async function dashboardFetch(input: RequestInfo | URL, init?: RequestIni
       ]);
       const report = validateDashboardData(draft.stationData, published.stationData, { configs: draft.configs, allowPublishedHistory: true });
       if (report.status === "error") return jsonResponse({ error: "草稿存在严重数据错误，已禁止发布", report }, 422);
+      if(builder && Array.isArray(draft.stationData)){
+        const checked=checkWeekly(draft.stationData,draft.configs as Parameters<typeof checkWeekly>[1],builder);
+        verifyRows(JSON.parse(JSON.stringify(checked.stationData)),draft.stationData);
+        const generated=checked.configs as Record<string,{analysis?:string}>;
+        const saved=draft.configs as typeof generated;
+        if(Object.keys(generated).some(k=>generated[k].analysis!==saved[k]?.analysis)){
+          await writeSharedState(dashboardClient,{configs:checked.configs,stationData:checked.stationData},undefined,builder);
+          draft.configs=checked.configs;
+          pendingStateReads.clear();
+          window.dispatchEvent(new Event("dashboard-refresh-requested"));
+        }
+      }
       await publishSharedState(dashboardClient);
+      pendingStateReads.clear();
+      const actual=await readSharedState(dashboardClient,"viewer");
+      verifyRows(draft.stationData,actual.stationData);
+      verifyRows(draft.configs,actual.configs,"分析及配置");
       return jsonResponse({ ok: true, report });
     } catch (error) {
       return jsonResponse({ error: `发布失败：${error instanceof Error ? error.message : String(error)}` }, 500);
