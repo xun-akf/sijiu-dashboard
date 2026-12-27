@@ -1,16 +1,18 @@
-import { calculateOperatingMetrics, type EnergyRecord, type MetricConfig } from "./operating-metrics";
+import { calculateOperatingMetrics, hasMismatchedWeeklySegments, type EnergyRecord, type MetricConfig } from "./operating-metrics";
 type RecordValue = EnergyRecord & {serviceRevenue?:number|null;electricityRevenue?:number|null;profit?:number|null;[key:string]:unknown};
 const periods = ["peak","high","flat","valley"] as const;
 export function editWeeklyRecord<T extends RecordValue>(original:T, patch:Partial<T>, config:MetricConfig, monthly:MetricConfig, preserveActual=false):T {
   const next:RecordValue={...original,...patch};
   const energyChanged=periods.some(k=>patch[k]!==undefined && Math.abs(Number(patch[k])-Number(original[k]))>0.00051);
   next.charge=periods.reduce((sum,k)=>sum+Number(next[k]||0),0);
-  if(energyChanged){
+  const moneyOnly = !periods.some(key => patch[key] !== undefined) && (patch.serviceRevenue !== undefined || patch.profit !== undefined);
+  if(!moneyOnly && (energyChanged || hasMismatchedWeeklySegments(next))){
     // A weekly total cannot provide the missing daily split of a changed cross-month week.
     const months=new Set(original.weeklySegments?.map(s=>(s.date||s.week).slice(0,7)));
     if(months.size>1)throw new Error("跨月周修改电量需要同步补充每日分段电量，不能用旧日明细核算新总量");
     delete next.weeklySegments;
-    if(!preserveActual){
+  }
+    if(!preserveActual && !moneyOnly){
       const m=calculateOperatingMetrics(next,config,monthly);
       if(m.profit==null || m.serviceRevenue==null || m.electricityRevenue==null)throw new Error("该周缺少有效价格或成本，请补齐后保存");
       for(const field of ["serviceRevenue","profit"] as const) {
@@ -19,7 +21,6 @@ export function editWeeklyRecord<T extends RecordValue>(original:T, patch:Partia
       next.electricityRevenue=m.electricityRevenue;
       for(const key of periods){next[key+"ServiceRevenue"]=m.periodService[key];next[key+"Profit"]=m.periodProfit[key];}
     }
-  }
   // Explicit totals are authoritative. Never leave contradictory period subtotals.
   for(const [field,suffix] of [["serviceRevenue","ServiceRevenue"],["profit","Profit"]] as const){
     const sum=periods.reduce((n,k)=>n+Number(next[k+suffix]||0),0);

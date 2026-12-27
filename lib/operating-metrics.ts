@@ -128,8 +128,21 @@ export function missingMetricConfigs(week: string, config: MetricConfig, monthly
   ];
 }
 
+export function hasMismatchedWeeklySegments(record: EnergyRecord): boolean {
+  if (!record.weeklySegments?.length) return false;
+  return (["peak", "high", "flat", "valley"] as const).some(key =>
+    record[key] != null && Math.abs(Number(record[key]) - record.weeklySegments!.reduce((sum, segment) => sum + Number(segment[key] || 0), 0)) > 0.02
+  ) || (record.charge != null && Math.abs(Number(record.charge) - record.weeklySegments.reduce((sum, segment) =>
+    sum + Number(segment.charge ?? (Number(segment.peak || 0) + Number(segment.high || 0) + Number(segment.flat || 0) + Number(segment.valley || 0))), 0)) > 0.02);
+}
+
 export function calculateOperatingMetrics(record: EnergyRecord, config: MetricConfig, monthly: MetricConfig, costPeriod?: { year: number; month: number }): OperatingMetrics {
   const keys: TouKey[] = ["peak", "high", "flat", "valley"];
+  if (hasMismatchedWeeklySegments(record)) {
+    const months = new Set(record.weeklySegments!.map(item => item.date?.slice(0, 7)).filter(Boolean));
+    if (months.size > 1) throw new Error("跨月日明细与周电量不一致，请补齐每日电量后核算");
+    record = { ...record, weeklySegments: undefined };
+  }
   if (record.weeklySegments?.length) {
     const segments = record.weeklySegments.map((item) => calculateOperatingMetrics({ ...item, weeklySegments: undefined }, config, monthly));
     const sumNullable = (values: (number | null)[]) => values.every((value) => value != null)
