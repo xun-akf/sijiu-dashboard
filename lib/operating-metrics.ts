@@ -295,6 +295,15 @@ export function recalculateChangedConfigurations<T extends { name: string; recor
     if (monthlyUnchanged && sameAccounting(previous[station.name], next[station.name])) return station;
     let changed=false;
     const records=station.records.map(record=>{
+      if (hasMismatchedWeeklySegments(record) && new Set(record.weeklySegments!.map(s=>s.date?.slice(0,7)).filter(Boolean)).size > 1) {
+        const affected = record.weeklySegments!.some(day => {
+          const a = calculateOperatingMetrics(day,previous[station.name]||{},previous.__monthly__||{});
+          const b = calculateOperatingMetrics(day,next[station.name]||{},next.__monthly__||{});
+          return JSON.stringify([a.service,a.electricity,a.cost,a.gridFee,a.profit]) !== JSON.stringify([b.service,b.electricity,b.cost,b.gridFee,b.profit]);
+        });
+        if (!affected) return record;
+        throw new Error(station.name+" · "+record.week+" 跨月日明细不一致，请补齐后调价");
+      }
       const before=calculateOperatingMetrics(record,previous[station.name]||{},previous.__monthly__||{});
       const after=calculateOperatingMetrics(record,next[station.name]||{},next.__monthly__||{});
       const rateFields=["serviceRevenue","electricityRevenue","profit"] as const;

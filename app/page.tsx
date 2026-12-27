@@ -1,6 +1,7 @@
 "use client";
 import { cachedMemberRepeatData, loadMemberRepeatData } from "@/lib/member-repeat-data";
 import { weeklyDiagnosis, withMainReason, type Members } from "@/lib/weekly-diagnosis";
+import { hasMismatchedWeeklySegments } from "@/lib/operating-metrics";
 import { editWeeklyRecord, linkRecordMetrics } from "@/lib/record-linkage";
 import "./diagnosis.css";
 import "./charging-mode.css";
@@ -1449,7 +1450,7 @@ function OverviewTrends({
       if (!record) return total;
       const saved = savedPeriodProfit(record);
       if (saved) return total + Number(saved[key]);
-      if (isHistoricalActualWeek(allWeeks()[index] || "")) return total;
+      if (hasMismatchedWeeklySegments(record) || isHistoricalActualWeek(allWeeks()[index] || "")) return total;
       const metrics = calculateOperatingMetrics(record, { ...emptyConfig, ...configs[station.name] }, { ...emptyConfig, ...configs.__monthly__ });
       if (record.profit == null || metrics.profit == null ||
           [record.peak, record.high, record.flat, record.valley].some((value) => value == null) ||
@@ -1461,7 +1462,7 @@ function OverviewTrends({
         .filter((item): item is { station: S; record: R } => Boolean(item.record && num(item.record.charge) > 0));
       const matched = records.filter(({ station, record }) => {
         if (savedPeriodProfit(record)) return true;
-        if (isHistoricalActualWeek(allWeeks()[index] || "") ||
+        if (hasMismatchedWeeklySegments(record) || isHistoricalActualWeek(allWeeks()[index] || "") ||
             record.profit == null || [record.peak, record.high, record.flat, record.valley].some((v) => v == null)) return false;
         const metrics = calculateOperatingMetrics(record, { ...emptyConfig, ...configs[station.name] }, { ...emptyConfig, ...configs.__monthly__ });
         return metrics.profit != null && Math.abs(metrics.profit - record.profit) <= 0.02;
