@@ -1080,7 +1080,7 @@ export default function Home() {
           {view === "mode" && <div className="metric-switch">{(["all","fast","slow"] as const).map((value)=><button key={value} className={chargingMode===value?"active":""} onClick={()=>setChargingMode(value)}>{value==="all"?"全部":value==="fast"?"快充":"慢充"}</button>)}</div>}
         </div>}
         {view !== "config" && view !== "mode" && periodType === "week" && noWeeklyHistory && <p className="empty-note">该场站暂无周报经营数据，后续导入真实数据后显示。</p>}
-        {view === "overview" && periodType === "week" && !noWeeklyHistory && <Overview key={operatorFilter} wi={wi} sn={sn} />}{" "}
+        {view === "overview" && periodType === "week" && !noWeeklyHistory && <Overview operator={operatorFilter} key={operatorFilter} wi={wi} sn={sn} />}{" "}
         {view === "station" && periodType === "week" && (
           <>
             <StationAnalysis key={operatorFilter} wi={wi} sn={sn} setSn={setSn} operatorFilter={operatorFilter} onRecordSave={updateWeeklyRecord} />
@@ -1217,7 +1217,7 @@ function totals(sn: string, wi: number) {
     pc: comparableProfit.change,
   };
 }
-function Overview({ wi, sn }: { wi: number; sn: string }) {
+function Overview({ operator, wi, sn }: { operator:string; wi: number; sn: string }) {
   const { cfg } = useConfigs();
   const t = totals(sn, wi),
     charge = series(sn, "charge"),
@@ -1279,6 +1279,10 @@ function Overview({ wi, sn }: { wi: number; sn: string }) {
         generatedAnalysis={(() => {
           const week = allWeeks()[wi];
           if (!week) return undefined;
+          if (operator === "全部运营商" && sn === "全部场站" && selected.length) {
+            const manual = manualAnalysis(cfg.__summary__ || emptyConfig, operatorBriefKey(operator, wi, sn));
+            return manual || weeklyOperatorStory(selected, wi);
+          }
           return sn === "全部场站"
             ? generateWeeklyAnalyses(scope(sn), week, cfg).__summary__?.analysis
             : stationAnalysis(scope(sn)[0], week, { ...emptyConfig, ...cfg[sn] });
@@ -1375,7 +1379,7 @@ function WeeklySummary({
           <b>暂无明显下降站点</b>
         )}
       </div>
-      <p className="weekly-summary-conclusion">{summaryText}</p>
+      <p className="weekly-summary-conclusion" style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere"}}>{summaryText}</p>
     </section>
   );
 }
@@ -2065,12 +2069,20 @@ function StationAnalysis({
     </>
   );
 }
+function operatorBriefKey(operator:string, wi:number, sn:string) {
+  return JSON.stringify(["operator",operator,allWeeks()[wi],sn]);
+}
+function weeklyOperatorStory(rows:{station:S;record:R}[], wi:number) {
+  return operatorStory([...rows]
+    .sort((a,b)=>(b.record.profit ?? -Infinity)-(a.record.profit ?? -Infinity))
+    .map(({station,record})=>({name:station.name,now:record,prev:recordAt(station,wi-1)})));
+}
 function OperatorBrief({rows,wi,id,manual,editable}:{id:string;manual?:string;editable:boolean;rows:{station:S;record:R}[];wi:number}){
   const [draft,edit]=useState<string|null>(null),[busy,setBusy]=useState(false);
   if(!rows.length)return <p className="empty-note">本周暂无经营数据</p>;
   const pairs=rows.map(({station,record})=>({name:station.name,now:record,prev:recordAt(station,wi-1)}));
   const metrics=[["charge","充电量"],["serviceRevenue","服务费"],["profit","毛利"]] as const;
-  const story=manual||operatorStory(pairs);
+  const story=manual||weeklyOperatorStory(rows,wi);
   async function saveStory(value:string){
     setBusy(true);
     try{await saveManualStationAnalysis("__summary__",id,value.trim());edit(null)}
@@ -2106,7 +2118,7 @@ function OperatorBrief({rows,wi,id,manual,editable}:{id:string;manual?:string;ed
 }
 function Business({ operator, wi, sn, onStationSelect }: { operator:string; wi: number; sn: string; onStationSelect:(name:string)=>void }) {
   const analysisMembers = useAnalysisMembers();
-  const storyKey=JSON.stringify(["operator",operator,allWeeks()[wi],sn]);
+  const storyKey=operatorBriefKey(operator,wi,sn);
   const week = allWeeks()[wi],
     [analysisView, setAnalysisView] = useState<"contribution" | "diagnosis">("contribution"),
     [diagnosisMode, setDiagnosisMode] = useState<"fast" | "slow" | "mixed" | "unknown" | null>(null),
