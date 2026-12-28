@@ -1922,3 +1922,12 @@
  .business-ranking-grid { grid-template-columns:1.15fr 1.1fr 1fr; }
  .business-ranking-grid .ranking-scroll { max-height:355px; }
 }
+
+@media(min-width:1151px){
+ .business-ranking-grid {grid-template-columns:minmax(0,1.32fr) minmax(0,.94fr) minmax(0,1fr)}
+}
+.dashboard-shell .business-ranking-grid .ranking-scroll > div {grid-template-columns:26px minmax(0,1fr) max-content minmax(66px,max-content);padding-block:6px}
+.dashboard-shell .business-ranking-grid .ranking-scroll .ranking-station-link,
+.dashboard-shell .business-ranking-grid .ranking-scroll > div > strong {font-size:clamp(15px,1vw,18px)!important;line-height:1.5}
+.dashboard-shell .business-ranking-grid .ranking-scroll > div > small,
+.dashboard-shell .business-ranking-grid .ranking-scroll > div > span {font-size:14px!important}

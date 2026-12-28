@@ -2250,7 +2250,7 @@ function Business({ operator, wi, sn, onStationSelect }: { operator:string; wi: 
         <Panel title="运营商总结" sub={operator+" · "+(sn==="全部场站"?rows.length+"站":sn)} extra="business-rank-panel">
           <OperatorBrief key={storyKey} id={storyKey} editable={canEdit} manual={manualAnalysis(cfg.__summary__||emptyConfig,storyKey)} rows={rows} wi={wi}/>
         </Panel>
-        <Panel title="充电量变化较大的站点" sub="按环比涨跌幅绝对值排序，最多展示5站" extra="business-rank-panel">
+        <Panel title="充电量变化较大站点" sub="按环比涨跌幅绝对值排序，最多展示5站" extra="business-rank-panel">
           <div className="business-change-list">{changes.length ? changes.map((x) => <button type="button" onClick={()=>onStationSelect(x.station.name)} aria-label={`查看${x.station.name}场站分析`} key={x.station.name}>
             <b>{x.station.name}</b><strong className={x.rate >= 0 ? "up" : "down"}>{x.rate >= 0 ? "↑" : "↓"} {Math.abs(x.rate * 100).toFixed(1)}%</strong><small>{x.delta >= 0 ? "+" : ""}{qty(x.delta)} kWh</small>
           </button>) : <p className="empty-note">暂无可比较的电量变化</p>}</div>
