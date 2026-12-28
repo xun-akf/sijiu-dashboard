@@ -1912,3 +1912,13 @@
 .own-compare-body > :not(.own-compare-group) { border-bottom:0; }
 .own-compare-group { border-right:0; }
 .own-compare-body.activity { border-top:1px solid #348d6b; }
+
+.business-ranking-grid { align-items:stretch; }
+.business-ranking-grid .business-rank-panel { height:auto; margin:0; }
+.business-ranking-grid .business-change-list button { grid-template-columns:1fr auto; align-items:center; }
+.business-ranking-grid .business-change-list b { grid-column:1/-1; }
+.business-ranking-grid .business-change-list small { justify-self:end; }
+@media(min-width:1151px){
+ .business-ranking-grid { grid-template-columns:1.15fr 1.1fr 1fr; }
+ .business-ranking-grid .ranking-scroll { max-height:355px; }
+}

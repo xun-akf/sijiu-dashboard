@@ -1,4 +1,5 @@
 "use client";
+import {operatorStory} from "@/lib/operator-story";
 import { cachedMemberRepeatData, loadMemberRepeatData } from "@/lib/member-repeat-data";
 import { weeklyDiagnosis, withMainReason, type Members } from "@/lib/weekly-diagnosis";
 import { hasMismatchedWeeklySegments } from "@/lib/operating-metrics";
@@ -2064,12 +2065,18 @@ function StationAnalysis({
     </>
   );
 }
-function OperatorBrief({rows,wi}:{rows:{station:S;record:R}[];wi:number}){
+function OperatorBrief({rows,wi,id,manual,editable}:{id:string;manual?:string;editable:boolean;rows:{station:S;record:R}[];wi:number}){
+  const [draft,edit]=useState<string|null>(null),[busy,setBusy]=useState(false);
   if(!rows.length)return <p className="empty-note">本周暂无经营数据</p>;
   const pairs=rows.map(({station,record})=>({name:station.name,now:record,prev:recordAt(station,wi-1)}));
   const metrics=[["charge","充电量"],["serviceRevenue","服务费"],["profit","毛利"]] as const;
-  const moves=pairs.flatMap(({name,now,prev})=>now.charge!=null && prev?.charge!=null ? [{name,d:now.charge-prev.charge}]:[]).sort((a,b)=>b.d-a.d);
-  const gain=moves[0],loss=moves.at(-1);
+  const story=manual||operatorStory(pairs);
+  async function saveStory(value:string){
+    setBusy(true);
+    try{await saveManualStationAnalysis("__summary__",id,value.trim());edit(null)}
+    catch(e){window.alert(e instanceof Error?e.message:"保存失败")}
+    finally{setBusy(false)}
+  }
   return <div style={{display:"grid",gap:16}}>
     {metrics.map(([k,label])=>{
       const valid=pairs.filter(p=>p.now[k]!=null);
@@ -2084,15 +2091,22 @@ function OperatorBrief({rows,wi}:{rows:{station:S;record:R}[];wi:number}){
       </div>
     })}
     <div style={{borderTop:"1px solid #ffffff20",paddingTop:12,lineHeight:1.8,fontSize:14}}>
-      {gain?.d>0 && <div>{gain.name}增量最大，增加{qty(gain.d)}度。</div>}
-      {loss && loss.d<0 && <div>{loss.name}减量最大，减少{qty(-loss.d)}度。</div>}
-      {!moves.length?"暂无上周可比电量":moves.every(m=>!m.d)?"各可比站电量持平":null}
+      {draft===null?<div style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere"}}>{story}</div>:
+        <textarea aria-label="编辑运营商总结" rows={5} style={{width:"100%",resize:"vertical",color:"inherit",background:"#08231c",padding:8}} disabled={busy} value={draft} onChange={e=>edit(e.target.value)}/>}
+      {editable&&<div style={{display:"flex",justifyContent:"flex-end",gap:8,marginTop:10}}>
+        {draft===null?<><button className="panel-toggle" onClick={()=>edit(story)}>编辑</button></>:<>
+          {!!manual&&<button className="panel-toggle" disabled={busy} onClick={()=>saveStory("")}>恢复自动</button>}
+          <button className="panel-toggle" disabled={busy} onClick={()=>edit(null)}>取消</button>
+          <button className="panel-toggle" disabled={busy||!draft.trim()} onClick={()=>saveStory(draft)}>{busy?"保存中…":"保存"}</button>
+        </>}
+      </div>}
     </div>
     <small style={{opacity:.7}}>环比按两周均有对应数据的场站计算</small>
   </div>
 }
 function Business({ operator, wi, sn, onStationSelect }: { operator:string; wi: number; sn: string; onStationSelect:(name:string)=>void }) {
   const analysisMembers = useAnalysisMembers();
+  const storyKey=JSON.stringify(["operator",operator,allWeeks()[wi],sn]);
   const week = allWeeks()[wi],
     [analysisView, setAnalysisView] = useState<"contribution" | "diagnosis">("contribution"),
     [diagnosisMode, setDiagnosisMode] = useState<"fast" | "slow" | "mixed" | "unknown" | null>(null),
@@ -2234,7 +2248,7 @@ function Business({ operator, wi, sn, onStationSelect }: { operator:string; wi: 
       {analysisView === "contribution" && <div className="business-ranking-grid">
         <Panel title="毛利排名" sub="金额与箭头均为毛利；对比上周实际毛利" extra="business-rank-panel"><BarList rows={rows} scrollable onStationSelect={onStationSelect} /></Panel>
         <Panel title="运营商总结" sub={operator+" · "+(sn==="全部场站"?rows.length+"站":sn)} extra="business-rank-panel">
-          <OperatorBrief rows={rows} wi={wi}/>
+          <OperatorBrief key={storyKey} id={storyKey} editable={canEdit} manual={manualAnalysis(cfg.__summary__||emptyConfig,storyKey)} rows={rows} wi={wi}/>
         </Panel>
         <Panel title="充电量变化较大的站点" sub="按环比涨跌幅绝对值排序，最多展示5站" extra="business-rank-panel">
           <div className="business-change-list">{changes.length ? changes.map((x) => <button type="button" onClick={()=>onStationSelect(x.station.name)} aria-label={`查看${x.station.name}场站分析`} key={x.station.name}>
