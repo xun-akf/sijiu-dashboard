@@ -1085,7 +1085,7 @@ export default function Home() {
             <StationAnalysis key={operatorFilter} wi={wi} sn={sn} setSn={setSn} operatorFilter={operatorFilter} onRecordSave={updateWeeklyRecord} />
           </>
         )}{" "}
-        {view === "business" && periodType === "week" && !noWeeklyHistory && <Business key={operatorFilter} wi={wi} sn={sn} onStationSelect={openStationAnalysis} />}{" "}
+        {view === "business" && periodType === "week" && !noWeeklyHistory && <Business operator={operatorFilter} key={operatorFilter} wi={wi} sn={sn} onStationSelect={openStationAnalysis} />}{" "}
         {view === "mode" && <ChargingModePage week={allWeeks()[wi] || allWeeks().at(-1) || "2026年10月1周"} station={sn} operator={operatorFilter} selectedMode={chargingMode} periodType={periodType} reportingNames={reportingNames} stationTotals={Object.fromEntries(stations.map((item)=>[item.name,recordAt(item,wi)?.charge ?? null]))} stationRecords={Object.fromEntries(stations.map((item)=>[item.name,recordAt(item,wi) as StoredWeeklyResult|undefined]))} previousStationRecords={Object.fromEntries(stations.map((item)=>[item.name,wi>0?recordAt(item,wi-1) as StoredWeeklyResult|undefined:undefined]))} />}
         {view !== "mode" && view !== "config" && periodType === "month" && <PeriodViews view={view} week={allWeeks()[wi] || allWeeks().at(-1) || "2026年10月1周"} station={sn} selectedMode="all" periodType={periodType} reportingNames={reportingNames} stationTotals={Object.fromEntries(stations.map((item)=>[item.name,recordAt(item,wi)?.charge ?? null]))} stationRecords={Object.fromEntries(stations.map((item)=>[item.name,recordAt(item,wi) as StoredWeeklyResult|undefined]))} />}
         {view === "config" && admin && (
@@ -2064,7 +2064,34 @@ function StationAnalysis({
     </>
   );
 }
-function Business({ wi, sn, onStationSelect }: { wi: number; sn: string; onStationSelect:(name:string)=>void }) {
+function OperatorBrief({rows,wi}:{rows:{station:S;record:R}[];wi:number}){
+  if(!rows.length)return <p className="empty-note">本周暂无经营数据</p>;
+  const pairs=rows.map(({station,record})=>({name:station.name,now:record,prev:recordAt(station,wi-1)}));
+  const metrics=[["charge","充电量"],["serviceRevenue","服务费"],["profit","毛利"]] as const;
+  const moves=pairs.flatMap(({name,now,prev})=>now.charge!=null && prev?.charge!=null ? [{name,d:now.charge-prev.charge}]:[]).sort((a,b)=>b.d-a.d);
+  const gain=moves[0],loss=moves.at(-1);
+  return <div style={{display:"grid",gap:16}}>
+    {metrics.map(([k,label])=>{
+      const valid=pairs.filter(p=>p.now[k]!=null);
+      const comparable=valid.filter(p=>p.prev?.[k]!=null);
+      const sum=valid.reduce((n,p)=>n+Number(p.now[k]),0);
+      const before=comparable.reduce((n,p)=>n+Number(p.prev?.[k]),0);
+      const delta=comparable.reduce((n,p)=>n+Number(p.now[k]),0)-before;
+      return <div key={k} style={{display:"flex",gap:8,alignItems:"baseline",flexWrap:"wrap"}}>
+        <span style={{flex:1}}>{label}{valid.length<rows.length?"小计":""}</span>
+        <strong>{!valid.length?"—":k==="charge"?qty(sum)+" 度":money(sum)}</strong>
+        <small className={before>0&&delta!==0?(delta>0?"up":"down"):""}>{before>0?pct(delta/before):"—"}</small>
+      </div>
+    })}
+    <div style={{borderTop:"1px solid #ffffff20",paddingTop:12,lineHeight:1.8,fontSize:14}}>
+      {gain?.d>0 && <div>{gain.name}增量最大，增加{qty(gain.d)}度。</div>}
+      {loss && loss.d<0 && <div>{loss.name}减量最大，减少{qty(-loss.d)}度。</div>}
+      {!moves.length?"暂无上周可比电量":moves.every(m=>!m.d)?"各可比站电量持平":null}
+    </div>
+    <small style={{opacity:.7}}>环比按两周均有对应数据的场站计算</small>
+  </div>
+}
+function Business({ operator, wi, sn, onStationSelect }: { operator:string; wi: number; sn: string; onStationSelect:(name:string)=>void }) {
   const analysisMembers = useAnalysisMembers();
   const week = allWeeks()[wi],
     [analysisView, setAnalysisView] = useState<"contribution" | "diagnosis">("contribution"),
@@ -2091,7 +2118,7 @@ function Business({ wi, sn, onStationSelect }: { wi: number; sn: string; onStati
       const priorCharge = num(previous.charge);
       if (priorCharge <= 0) return [];
       return [{ ...item, delta: num(item.record.charge) - priorCharge, rate: num(item.record.charge) / priorCharge - 1 }];
-    }).sort((a, b) => Math.abs(b.rate) - Math.abs(a.rate)).slice(0, 5),
+    }).filter(x=>Math.abs(x.delta)>0.0005).sort((a, b) => Math.abs(b.rate) - Math.abs(a.rate)).slice(0, 5),
     range = week ? sundaySaturdayRange(week) : null,
     priorStart = range ? new Date(Date.parse(range.start + "T00:00:00Z") - 7 * 86400000).toISOString().slice(0, 10) : "",
     doSave = async (name: string) => {
@@ -2188,8 +2215,8 @@ function Business({ wi, sn, onStationSelect }: { wi: number; sn: string; onStati
       <div className="page-heading business-head">
         <div>
           <span className="eyebrow">当周经营诊断</span>
-          <h2>{displayWeek(week)} 全场站分析</h2>
-          <p>优先关注严重下降站点，再查看完整毛利排名与全场诊断。</p>
+          <h2>{displayWeek(week)} {sn==="全部场站"?operator:sn}经营分析</h2>
+          <p>重点关注充电量环比下降超过12%的场站。</p>
         </div>
         <span className="attention-count">重点关注 {attention.length} 个</span>
       </div>
@@ -2206,16 +2233,15 @@ function Business({ wi, sn, onStationSelect }: { wi: number; sn: string; onStati
       </div>
       {analysisView === "contribution" && <div className="business-ranking-grid">
         <Panel title="毛利排名" sub="金额与箭头均为毛利；对比上周实际毛利" extra="business-rank-panel"><BarList rows={rows} scrollable onStationSelect={onStationSelect} /></Panel>
-        <Panel title="充电量环比变化最大的5站" sub="本周对比上周，按环比变化幅度排序" extra="business-rank-panel">
+        <Panel title="运营商总结" sub={operator+" · "+(sn==="全部场站"?rows.length+"站":sn)} extra="business-rank-panel">
+          <OperatorBrief rows={rows} wi={wi}/>
+        </Panel>
+        <Panel title="充电量变化较大的站点" sub="按环比涨跌幅绝对值排序，最多展示5站" extra="business-rank-panel">
           <div className="business-change-list">{changes.length ? changes.map((x) => <button type="button" onClick={()=>onStationSelect(x.station.name)} aria-label={`查看${x.station.name}场站分析`} key={x.station.name}>
             <b>{x.station.name}</b><strong className={x.rate >= 0 ? "up" : "down"}>{x.rate >= 0 ? "↑" : "↓"} {Math.abs(x.rate * 100).toFixed(1)}%</strong><small>{x.delta >= 0 ? "+" : ""}{qty(x.delta)} kWh</small>
-          </button>) : <p className="empty-note">暂无可比较的上周电量</p>}</div>
+          </button>) : <p className="empty-note">暂无可比较的电量变化</p>}</div>
         </Panel>
-        <Panel title="下降最严重的3站" sub="充电量环比下降超过12%，按降幅排序" extra="business-rank-panel">
-          <div className="business-change-list">{attention.length ? attention.slice(0, 3).map((x) => <button type="button" onClick={()=>onStationSelect(x.station.name)} aria-label={`查看${x.station.name}场站分析`} key={x.station.name}>
-            <b>{x.station.name}</b><strong className="down">{pct(x.record.chargeChange)}</strong>
-          </button>) : <p className="empty-note">本周暂无符合条件的场站</p>}</div>
-        </Panel>
+
       </div>}
       {analysisView === "diagnosis" && diagnosisMode && <section className="business-mode-diagnoses">
         {(diagnosisMode === "fast" || diagnosisMode === "slow") && <p className="business-diagnosis-summary">{modeDiagnosis(diagnosisMode)}</p>}
