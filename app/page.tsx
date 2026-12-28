@@ -2259,7 +2259,7 @@ function Business({ operator, wi, sn, onStationSelect }: { operator:string; wi: 
       </div>
       {analysisView === "contribution" && <div className="business-ranking-grid">
         <Panel title="毛利排名" sub="金额与箭头均为毛利；对比上周实际毛利" extra="business-rank-panel"><BarList rows={rows} scrollable onStationSelect={onStationSelect} /></Panel>
-        <Panel title="运营商总结" sub={operator+" · "+(sn==="全部场站"?rows.length+"站":sn)} extra="business-rank-panel">
+        <Panel title={operator+"总结"} sub={operator+" · "+(sn==="全部场站"?rows.length+"站":sn)} extra="business-rank-panel">
           <OperatorBrief key={storyKey} id={storyKey} editable={canEdit} manual={manualAnalysis(cfg.__summary__||emptyConfig,storyKey)} rows={rows} wi={wi}/>
         </Panel>
         <Panel title="充电量变化较大站点" sub="按环比涨跌幅绝对值排序，最多展示5站" extra="business-rank-panel">
